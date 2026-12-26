@@ -177,6 +177,103 @@ class Database:
             ).fetchall()
         return list(rows)
 
+    def new_session(self) -> str:
+        """Create and activate a fresh chat session (old history stays in SQLite)."""
+        import secrets
+
+        sid = "ses-" + datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(2)
+        self.meta_set("current_session_id", sid)
+        return sid
+
+    def search_messages(
+        self,
+        query: str,
+        limit: int = 10,
+        exclude_session: str | None = None,
+        session_id: str | None = None,
+    ) -> list[sqlite3.Row]:
+        """Search conversation history across sessions (case-insensitive keyword AND)."""
+        tokens = [t for t in re.findall(r"[a-zA-Z0-9_]{2,}", query or "")][:8]
+        if not tokens:
+            return []
+        score_parts: list[str] = []
+        like_params: list[Any] = []
+        for tok in tokens:
+            escaped = tok.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            score_parts.append("(CASE WHEN content LIKE ? ESCAPE '\\' THEN 1 ELSE 0 END)")
+            like_params.append(f"%{escaped}%")
+        clauses = ["role IN ('user', 'assistant')"]
+        where_params: list[Any] = []
+        if exclude_session:
+            clauses.append("session_id != ?")
+            where_params.append(exclude_session)
+        if session_id:
+            clauses.append("session_id = ?")
+            where_params.append(session_id)
+        score_sql = " + ".join(score_parts)
+        sql = (
+            f"SELECT * FROM (SELECT *, ({score_sql}) AS _score FROM messages "
+            f"WHERE {' AND '.join(clauses)}) "
+            "WHERE _score > 0 ORDER BY _score DESC, id DESC LIMIT ?"
+        )
+        with self._lock:
+            return list(self.conn.execute(sql, like_params + where_params + [max(1, int(limit))]).fetchall())
+
+    def search_memories(
+        self,
+        query: str,
+        limit: int = 5,
+        kinds: tuple[str, ...] = ("episodic", "longterm", "fact"),
+    ) -> list[sqlite3.Row]:
+        """Find memories containing the query keywords."""
+        tokens = [t for t in re.findall(r"[a-zA-Z0-9_]{2,}", query or "")][:6]
+        if not tokens:
+            return []
+        placeholders = ",".join("?" for _ in kinds)
+        score_parts: list[str] = []
+        like_params: list[Any] = []
+        for tok in tokens:
+            escaped = tok.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            score_parts.append("(CASE WHEN content LIKE ? ESCAPE '\\' THEN 1 ELSE 0 END)")
+            like_params.append(f"%{escaped}%")
+        score_sql = " + ".join(score_parts)
+        sql = (
+            f"SELECT * FROM (SELECT *, ({score_sql}) AS _score FROM memories "
+            f"WHERE kind IN ({placeholders})) "
+            "WHERE _score > 0 ORDER BY _score DESC, id DESC LIMIT ?"
+        )
+        with self._lock:
+            return list(self.conn.execute(sql, like_params + list(kinds) + [max(1, int(limit))]).fetchall())
+
+    def list_sessions(self, limit: int = 40) -> list[dict[str, Any]]:
+        """Summarize saved chat sessions, newest first, for the History menu."""
+        with self._lock:
+            rows = list(
+                self.conn.execute(
+                    "SELECT session_id, COUNT(*) AS messages, MAX(created_at) AS last_at, MAX(id) AS last_id "
+                    "FROM messages WHERE role IN ('user', 'assistant') "
+                    "GROUP BY session_id ORDER BY last_id DESC LIMIT ?",
+                    (max(1, int(limit)),),
+                ).fetchall()
+            )
+            out: list[dict[str, Any]] = []
+            for row in rows:
+                sid = row["session_id"]
+                first = self.conn.execute(
+                    "SELECT content FROM messages WHERE session_id = ? AND role = 'user' ORDER BY id ASC LIMIT 1",
+                    (sid,),
+                ).fetchone()
+                title = re.sub(r"\s+", " ", first["content"]).strip()[:80] if first else "(no messages)"
+                out.append(
+                    {
+                        "session_id": sid,
+                        "messages": row["messages"],
+                        "last_at": row["last_at"],
+                        "title": title,
+                    }
+                )
+            return out
+
     def last_assistant_message(self, session_id: str | None = None) -> sqlite3.Row | None:
         with self._lock:
             if session_id:

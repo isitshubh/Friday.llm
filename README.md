@@ -36,7 +36,22 @@ automatically. Data is stored in SQLite on local storage.
 
 ## Using FRIDAY
 
-The top bar shows live chips: `[Provider: model] [Persona: name]
+**Fresh start:** every launch opens the big colored FRIDAY logo with four
+options — `New Chat`, `History`, `Settings`, `Exit` (also keys `1`–`4`, arrow
+keys, `Enter`, or mouse). `Settings` has three submenus:
+
+- `LLM (LLM Settings)` — provider/model, persona, temperature, context window,
+  max reply tokens, low-RAM mode
+- `Default Model (LLM, API Model)` — choose Local LLM (GGUF via llama-server)
+  or an API provider/model; edit the active model id
+- `Theme` — any installed Textual color theme, applied instantly and saved
+
+`History` lists saved SQLite sessions and restores the full conversation when
+you pick one; `New Chat` starts a fresh session while keeping all old chats.
+FRIDAY recalls relevant earlier sessions automatically and can search all past
+chats on demand with the `history_search` tool.
+
+Once in chat, the top bar shows live chips: `[Provider: model] [Persona: name]
 [Voice: ON/OFF] [Cam: OK/--] [Deps: OK/WARN(n)/FAIL(n)]`. The action bar has
 buttons for every action:
 
@@ -62,16 +77,23 @@ request is pending, Up/Down cycles the three choices and Enter confirms.
 
 ## Slash commands
 
-`/help` lists them all. Highlights: `/model`, `/persona`, `/shell <cmd>`,
-`/python <code>`, `/search <query>`, `/workspace [path]`, `/remember <text>`,
-`/open <url>`, `/download <url> [dest]`, `/brief`, `/scan`, `/deps`, `/stats`,
-`/mute`, `/unmute`, `/speak`, `/listen`, `/cam`, `/clear`, `/quit`.
+`/help` lists them all. Highlights: `/home`, `/settings`, `/history`, `/new`,
+`/model`, `/persona`, `/shell <cmd>`, `/python <code>`, `/search <query>`,
+`/workspace [path]`, `/remember <text>`, `/open <url>`, `/download <url> [dest]`,
+`/brief`, `/scan`, `/deps`, `/stats`, `/mute`, `/unmute`, `/speak`, `/listen`,
+`/cam`, `/clear`, `/quit`.
 
 ## Models and providers
 
 - **GGUF**: put `.gguf` files in `llm.local/`. FRIDAY serves them through
-  `llama-server` on `http://127.0.0.1:8080/v1`. Vision needs a companion
-  `mmproj-*.gguf` in `llm.local/` and `--mmproj` on the server command.
+  `llama-server` on `http://127.0.0.1:8080/v1`. Two tiny local models are
+  installed here: `Qwen2.5-0.5B-Instruct-Q2_K.gguf` (323 MB, default — good
+  chat and history recall) and `SmolLM2-135M-Instruct-Q2_K.gguf` (85 MB, the
+  ultra-small fallback). For very small models (`~0.5B` or less) FRIDAY
+  automatically uses a compact system prompt so they stay coherent; override
+  with `caps.compact_prompt` (`"auto"`, `true`, `false`). Vision needs a
+  companion `mmproj-*.gguf` in `llm.local/` and `--mmproj` on the server
+  command.
 - **Cloud**: OpenAI, Claude (Anthropic), Qwen (DashScope), Groq, Grok (xAI),
   DeepSeek. Keys come from environment variables, e.g. `OPENAI_API_KEY`.
 - **Mock**: set `FRIDAY_MOCK=1` (or `provider:mock` enabled) for an offline

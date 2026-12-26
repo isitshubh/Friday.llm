@@ -10,7 +10,16 @@ from textual.widgets import Button, Input, OptionList, Static
 from friday.config import deep_merge
 from friday.permissions import PermissionQueue
 from friday.ui.app import ACTION_BUTTONS, PERM_BUTTONS, FridayApp
-from friday.ui.modals import DepsScreen, PersonaScreen, ProviderScreen
+from friday.ui.modals import (
+    DepsScreen,
+    HistoryScreen,
+    HomeScreen,
+    MenuScreen,
+    PersonaScreen,
+    ProviderScreen,
+    ValueScreen,
+    friday_logo_text,
+)
 
 
 # ------------------------------------------------------------------ helpers
@@ -32,6 +41,7 @@ def make_app(paths, overrides: dict | None = None) -> FridayApp:
         "low_ram": {"enabled": False},
         "deps": {"endpoint_timeout": 0.05},
         "voice": {"muted": True},
+        "ui": {"show_home": False},  # most tests drive the chat directly; home has its own tests
     }
     if overrides:
         base = deep_merge(base, overrides)
@@ -902,3 +912,204 @@ async def test_ui_startup_survives_corrupt_config(paths, tool_free_path):
         # app still usable: slash help works
         await submit(app, pilot, "/help")
         await wait_for(lambda: "Slash commands" in flat_log(app), pilot, msg="help after config error")
+
+
+# ------------------------------------------------------ home / settings / history
+async def test_ui_home_logo_options_and_exit(seeded, tool_free_path):
+    app = make_app(seeded, {"ui": {"show_home": True}})
+    async with app.run_test(size=(120, 36)) as pilot:
+        await wait_modal(app, pilot, HomeScreen)
+        logo = app.screen.query_one("#friday-logo").render()
+        assert "██" in logo.plain
+        assert "JUST A RATHER VERY INTELLIGENT SYSTEM" in logo.plain
+        assert logo.spans, "logo should use colored styles"
+        buttons = list(app.screen.query("Button"))
+        assert [b.id for b in buttons] == ["home-new", "home-history", "home-settings", "home-exit"]
+        labels = " ".join(str(b.label) for b in buttons)
+        assert "New Chat" in labels and "History" in labels and "Settings" in labels and "Exit" in labels
+        for b in buttons:
+            assert_inside(b.region, app.screen.size, f"home button {b.id}")
+
+        # keyboard navigation & number shortcut
+        assert app.focused is buttons[0]
+        await pilot.press("down")
+        await wait_for(lambda: app.focused is buttons[1], pilot, msg="home down")
+        await pilot.press("up")
+        await wait_for(lambda: app.focused is buttons[0], pilot, msg="home up")
+        await pilot.press("3")
+        await wait_modal(app, pilot, MenuScreen)
+        assert "LLM (LLM Settings)" in " ".join(o.prompt for o in app.screen.query_one("#menu-list").options)
+        await pilot.press("escape")
+        await wait_modal_closed(app, pilot, MenuScreen)
+        assert app.focused is app.input
+
+        # /home works from chat, and Exit closes the app
+        await submit(app, pilot, "/home")
+        await wait_modal(app, pilot, HomeScreen)
+        await pilot.click("#home-exit")
+        await wait_for(lambda: not app.is_running, pilot, msg="app exited from home")
+
+
+async def test_ui_home_new_chat_and_history_resume(seeded, tool_free_path):
+    old = "ses-old-test"
+    app = make_app(seeded, {"ui": {"show_home": True}})
+    async with app.run_test(size=(100, 32)) as pilot:
+        await start(app, pilot)
+        await wait_modal(app, pilot, HomeScreen)
+        # seed a previous session in the same DB before choosing History
+        app.db.add_message(old, "user", "What was my blue robot called?")
+        app.db.add_message(old, "assistant", "It was called Bolt.")
+        await pilot.click("#home-history")
+        await wait_modal(app, pilot, HistoryScreen)
+        opts = list(app.screen.query_one("#history-list").options)
+        assert any(o.id == old and "blue robot" in o.prompt for o in opts)
+        for i, o in enumerate(opts):
+            if o.id == old:
+                app.screen.query_one("#history-list").highlighted = i
+                break
+        await pilot.press("enter")
+        await wait_modal_closed(app, pilot, HistoryScreen)
+        assert app.session_id == old
+        assert "What was my blue robot called?" in flat_log(app)
+        assert "It was called Bolt." in flat_log(app)
+
+        await submit(app, pilot, "/new")
+        await wait_for(lambda: app.session_id != old, pilot, msg="new session")
+        assert "New chat started" in flat_log(app)
+        assert "It was called Bolt." not in flat_log(app)
+
+        await submit(app, pilot, "/history")
+        await wait_modal(app, pilot, HistoryScreen)
+        await pilot.click("#new-chat")
+        await wait_modal_closed(app, pilot, HistoryScreen)
+        assert app.session_id != old
+
+
+async def test_ui_settings_submenus_llm_default_model_and_theme(seeded, tool_free_path):
+    app = make_app(seeded, {"ui": {"show_home": False, "theme": "textual-dark"}})
+    async with app.run_test(size=(110, 34)) as pilot:
+        await start(app, pilot)
+
+        await submit(app, pilot, "/settings")
+        await wait_modal(app, pilot, MenuScreen)
+        opts = [o.prompt for o in app.screen.query_one("#menu-list").options]
+        assert "LLM (LLM Settings)" in opts[0]
+        assert "Default Model (LLM, API Model)" in opts[1]
+        assert "Theme" in opts[2]
+
+        # 1) LLM Settings -> temperature
+        await pilot.press("enter")
+        await wait_for(
+            lambda: "LLM Settings" in app.screen.query_one(".dialog-title").render().plain,
+            pilot,
+            msg="LLM Settings",
+        )
+        llm_opts = [o.prompt for o in app.screen.query_one("#menu-list").options]
+        assert any("Temperature" in o for o in llm_opts)
+        await pilot.press("down")
+        await pilot.press("down")
+        await pilot.press("enter")
+        await wait_modal(app, pilot, ValueScreen)
+        app.screen.query_one("#value-input", Input).value = "0.7"
+        await pilot.click("#apply")
+        await wait_modal_closed(app, pilot, ValueScreen)
+        assert app.cfg["caps"]["temperature"] == 0.7
+        assert "Setting → temperature = 0.7" in flat_log(app)
+        import json
+
+        saved = json.loads((seeded.data_dir / "config.json").read_text(encoding="utf-8"))
+        assert saved["caps"]["temperature"] == 0.7
+
+        # 2) Default Model submenu
+        await submit(app, pilot, "/settings")
+        await wait_modal(app, pilot, MenuScreen)
+        await pilot.press("down")  # Default Model
+        await pilot.press("enter")
+        await wait_for(
+            lambda: "Default Model" in app.screen.query_one(".dialog-title").render().plain,
+            pilot,
+            msg="Default Model",
+        )
+        dm_opts = [o.prompt for o in app.screen.query_one("#menu-list").options]
+        assert "Local LLM (GGUF via llama-server)" in dm_opts[0]
+        assert "API Model" in dm_opts[1]
+        await pilot.press("down")
+        await pilot.press("enter")
+        await wait_for(
+            lambda: "API Model" in app.screen.query_one(".dialog-title").render().plain,
+            pilot,
+            msg="API Model menu",
+        )
+        await pilot.press("escape")
+        await wait_for(
+            lambda: "Default Model" in app.screen.query_one(".dialog-title").render().plain,
+            pilot,
+            msg="back to Default Model",
+        )
+        await pilot.press("escape")
+        await wait_for(
+            lambda: "Settings" in app.screen.query_one(".dialog-title").render().plain,
+            pilot,
+            msg="back to Settings",
+        )
+
+        # 3) Theme
+        await pilot.press("down")
+        await pilot.press("down")
+        await pilot.press("enter")
+        await wait_for(
+            lambda: "Theme" in app.screen.query_one(".dialog-title").render().plain,
+            pilot,
+            msg="Theme menu",
+        )
+        ol = app.screen.query_one("#menu-list", OptionList)
+        for i, o in enumerate(ol.options):
+            if o.id == "monokai":
+                ol.highlighted = i
+                break
+        await pilot.press("enter")
+        await wait_modal_closed(app, pilot, MenuScreen)
+        assert app.theme == "monokai"
+        saved = json.loads((seeded.data_dir / "config.json").read_text(encoding="utf-8"))
+        assert saved["ui"]["theme"] == "monokai"
+        assert "Theme → monokai" in flat_log(app)
+
+
+def test_logo_fits_narrow_and_wide():
+    for width, marker in ((120, "███████╗"), (50, " ___ ____ _____"), (34, "╔═╗")):
+        text = friday_logo_text(width)
+        assert text.spans and marker in text.plain
+        for line in text.plain.splitlines():
+            assert len(line) <= width - 2, (width, line)
+
+
+async def test_ui_home_compact_and_theme_persisted_across_launch(seeded, tool_free_path):
+    app = make_app(seeded, {"ui": {"show_home": True}})
+    async with app.run_test(size=(40, 24)) as pilot:
+        await wait_modal(app, pilot, HomeScreen)
+        logo = app.screen.query_one("#friday-logo").render().plain
+        assert " ___ ____ _____" in logo
+        for line in logo.splitlines():
+            assert len(line) <= 38
+        for b in app.screen.query("Button"):
+            assert_inside(b.region, app.screen.size, f"narrow home {b.id}")
+        await pilot.click("#home-settings")
+        await wait_for(lambda: isinstance(app.screen, MenuScreen), pilot, msg="compact settings")
+        await pilot.press("down")
+        await pilot.press("down")
+        await pilot.press("enter")
+        await wait_for(lambda: "Theme" in app.screen.query_one(".dialog-title").render().plain, pilot, msg="theme")
+        ol = app.screen.query_one("#menu-list", OptionList)
+        for i, o in enumerate(ol.options):
+            if o.id == "dracula":
+                ol.highlighted = i
+                break
+        await pilot.press("enter")
+        await wait_modal_closed(app, pilot, MenuScreen)
+        assert app.theme == "dracula"
+
+    # A fresh launch reads the saved theme from data/config.json.
+    app2 = make_app(seeded, {"ui": {"show_home": False}})
+    async with app2.run_test(size=(120, 36)) as pilot:
+        await start(app2, pilot)
+        assert app2.theme == "dracula"

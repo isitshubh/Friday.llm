@@ -28,7 +28,17 @@ from ..telemetry import is_local_storage
 from ..tools import ToolResult, human_size, truncate_output
 from ..types import ImagePart
 from ..vision import prepare_image
-from .modals import DepsScreen, PersonaScreen, ProviderChoice, ProviderScreen, deps_rich_text
+from .modals import (
+    DepsScreen,
+    HistoryScreen,
+    HomeScreen,
+    MenuScreen,
+    PersonaScreen,
+    ProviderChoice,
+    ProviderScreen,
+    ValueScreen,
+    deps_rich_text,
+)
 
 ACTION_BUTTONS: list[tuple[str, str]] = [
     ("btn-model", "Swap Model"),
@@ -61,6 +71,10 @@ HELP_TEXT = """Slash commands (handled instantly, no model needed):
   /remember <text>          store a long-term memory
   /open <url>               open a link in the browser (asks permission)
   /download <url> [dest]    download into workspace/ with curl/wget (asks permission)
+  /home                     show the FRIDAY logo + start menu
+  /settings                 open Settings (LLM, Default Model, Theme)
+  /history                  browse and resume saved chats
+  /new                      start a new chat (keeps old history)
   /brief                    generate the Daily Brief / session recall now
   /scan                     rescan + index data.for.llm/
   /deps                     show the full Working / Not Working dependency lists
@@ -177,6 +191,9 @@ class FridayApp(App):
         self.perm_buttons = [self.query_one(f"#{bid}", Button) for bid, _, _ in PERM_BUTTONS]
         self.perm_buttons_bar = self.query_one("#permission-buttons", Horizontal)
         self._widgets_ready = True
+        theme = str(self.cfg.get("ui", {}).get("theme") or "textual-dark")
+        if theme in self.available_themes:
+            self.theme = theme
         self.live.display = False
         self._refresh_layout_state()
         self._apply_layout(self.size.width, self.size.height)
@@ -203,7 +220,9 @@ class FridayApp(App):
         self._refresh_device_panel()
         self.set_interval(1.0, self._tick)
         self.startup_done = True
-        if not self.input.disabled:
+        if bool(self.cfg.get("ui", {}).get("show_home", True)):
+            self._open_home()
+        elif not self.input.disabled:
             self.input.focus()
 
     async def on_unmount(self) -> None:
@@ -692,6 +711,14 @@ class FridayApp(App):
         try:
             if cmd == "help":
                 self._log_block("Slash commands", HELP_TEXT)
+            elif cmd == "home":
+                self._open_home()
+            elif cmd == "settings":
+                self._open_settings()
+            elif cmd == "history":
+                self._open_history()
+            elif cmd == "new":
+                self._new_chat()
             elif cmd == "model":
                 if not rest:
                     self._open_provider_modal()
@@ -816,10 +843,10 @@ class FridayApp(App):
         )
 
     def _on_provider_result(self, result: tuple[str, str] | None) -> None:
-        if not result:
-            return
-        pid, model = result
-        self._hot_swap_provider(pid, model)
+        if result:
+            pid, model = result
+            self._hot_swap_provider(pid, model)
+        self._restore_chat_focus()
 
     def _hot_swap_provider(self, pid: str, model: str | None = None) -> bool:
         pid = (pid or "").strip().lower()
@@ -866,6 +893,7 @@ class FridayApp(App):
     def _on_persona_result(self, persona_id: str | None) -> None:
         if persona_id:
             self._hot_swap_persona(persona_id)
+        self._restore_chat_focus()
 
     def _hot_swap_persona(self, persona_id: str) -> bool:
         pid = (persona_id or "").strip().lower()
@@ -878,6 +906,264 @@ class FridayApp(App):
         self._refresh_device_panel()
         self._log_system(f"Persona → {get_persona(pid).name} (system prompt updated immediately)")
         return True
+
+    # --------------------------------------------------------- home / settings / history
+    def _restore_chat_focus(self) -> None:
+        if (
+            self._mounted
+            and len(self.screen_stack) == 1
+            and not self._perm_active
+            and not self.input.disabled
+        ):
+            self.input.focus()
+
+    def _home_summary(self) -> str:
+        pid, model = self.router.current()
+        persona = get_persona(active_persona(self.cfg))
+        return f"{PROVIDER_NAMES.get(pid, pid)} · {model}  |  {persona.name}  |  {self.session_id}"
+
+    def _open_home(self) -> None:
+        self.push_screen(HomeScreen(self._home_summary()), self._on_home_result)
+
+    def _on_home_result(self, result: str | None) -> None:
+        if result == "new":
+            self._new_chat()
+        elif result == "history":
+            self._open_history()
+        elif result == "settings":
+            self._open_settings()
+        elif result == "exit":
+            self.exit()
+        else:
+            self._restore_chat_focus()
+
+    def _new_chat(self) -> None:
+        sid = self.db.new_session()
+        self.runtime.set_session(sid)
+        self.session_id = sid
+        self.chat_log.clear()
+        self.live.display = False
+        self._log_system(f"New chat started · session {sid} (previous chats stay in History / SQLite).")
+        self._refresh_status()
+        self._refresh_device_panel()
+        self._restore_chat_focus()
+
+    def _open_history(self) -> None:
+        self.push_screen(HistoryScreen(self.db.list_sessions(limit=30), self.session_id), self._on_history_result)
+
+    def _on_history_result(self, result: str | None) -> None:
+        if result == "__new__":
+            self._new_chat()
+            return
+        if result:
+            self.runtime.set_session(result)
+            self.session_id = result
+            self.chat_log.clear()
+            self._load_history_to_log()
+            self._log_system(f"Resumed session {result} — full history restored.")
+            self._refresh_status()
+            self._refresh_device_panel()
+        self._restore_chat_focus()
+
+    def _open_settings(self) -> None:
+        self.push_screen(
+            MenuScreen(
+                "Settings",
+                "Configure FRIDAY — changes apply immediately and are saved.",
+                [
+                    ("llm", "LLM (LLM Settings) — provider, persona, temperature, context, low-RAM"),
+                    ("default_model", "Default Model (LLM, API Model) — local GGUF or cloud API"),
+                    ("theme", "Theme — colors and appearance"),
+                ],
+            ),
+            self._on_settings_result,
+        )
+
+    def _on_settings_result(self, result: str | None) -> None:
+        if result == "llm":
+            self._open_llm_settings()
+        elif result == "default_model":
+            self._open_default_model_menu()
+        elif result == "theme":
+            self._open_theme_menu()
+        else:
+            self._restore_chat_focus()
+
+    def _open_llm_settings(self) -> None:
+        caps = self.cfg["caps"]
+        self.push_screen(
+            MenuScreen(
+                "LLM Settings",
+                "Live LLM behavior — no restart needed.",
+                [
+                    ("provider", "Provider / Model (Swap Model)"),
+                    ("persona", "Persona (system prompt)"),
+                    ("temperature", f"Temperature — current {caps.get('temperature', 0.4)}"),
+                    ("context", f"Context Window — current {caps.get('context_window', 4096)}"),
+                    ("max_tokens", f"Max Reply Tokens — current {caps.get('llm_max_tokens', 600)}"),
+                    ("low_ram", f"Low-RAM Mode — current {self.cfg.get('low_ram', {}).get('enabled', 'auto')}"),
+                ],
+            ),
+            lambda value: self._on_llm_settings_result(value) if value is not None else self._open_settings(),
+        )
+
+    def _on_llm_settings_result(self, result: str | None) -> None:
+        if result == "provider":
+            self._open_provider_modal()
+        elif result == "persona":
+            self._open_persona_modal()
+        elif result in ("temperature", "context", "max_tokens"):
+            caps = self.cfg["caps"]
+            key = {"temperature": "temperature", "context": "context_window", "max_tokens": "llm_max_tokens"}[result]
+            hint = {
+                "temperature": "0.0 (precise) to 1.5 (creative)",
+                "context": "512 to 16384 tokens (lower saves RAM)",
+                "max_tokens": "64 to 2048 tokens",
+            }[result]
+            self.push_screen(
+                ValueScreen(f"Set {result}", str(caps.get(key, "")), hint),
+                lambda value, setting=key: (
+                    self._apply_caps_value(setting, value)
+                    if value is not None
+                    else self._open_llm_settings()
+                ),
+            )
+        elif result == "low_ram":
+            current = str(self.cfg.get("low_ram", {}).get("enabled", "auto"))
+            self.push_screen(
+                MenuScreen(
+                    "Low-RAM Mode",
+                    "Caps images/context/output on small devices.",
+                    [("auto", "Auto (detect RAM)"), ("true", "Always On"), ("false", "Off")],
+                    current=current,
+                ),
+                lambda value: self._apply_low_ram_choice(value) if value is not None else self._open_llm_settings(),
+            )
+        else:
+            self._open_llm_settings()
+
+    def _apply_caps_value(self, key: str, raw: str | None) -> None:
+        if raw is None:
+            self._restore_chat_focus()
+            return
+        try:
+            val = float(raw) if key == "temperature" else int(raw)
+            if key == "temperature" and not (0.0 <= val <= 1.5):
+                raise ValueError("use 0.0 – 1.5")
+            if key == "context_window" and not (512 <= val <= 16384):
+                raise ValueError("use 512 – 16384")
+            if key == "llm_max_tokens" and not (64 <= val <= 2048):
+                raise ValueError("use 64 – 2048")
+        except ValueError as exc:
+            self._log_error(f"Invalid value for {key}: {exc}")
+            self._restore_chat_focus()
+            return
+        self.cfg["caps"][key] = val
+        self.runtime.save()
+        self._refresh_status()
+        self._refresh_device_panel()
+        self._log_system(f"Setting → {key} = {val} (saved)")
+        self._restore_chat_focus()
+
+    def _apply_low_ram_choice(self, choice: str | None) -> None:
+        if choice is None:
+            self._restore_chat_focus()
+            return
+        value: bool | str = {"auto": "auto", "true": True, "false": False}[choice]
+        self.cfg["low_ram"]["enabled"] = value
+        self.runtime.telemetry.refresh()
+        self.runtime.save()
+        self._refresh_status()
+        self._refresh_device_panel()
+        self._log_system(f"Setting → low_ram.enabled = {value} (saved)")
+        self._restore_chat_focus()
+
+    def _open_default_model_menu(self) -> None:
+        pid = active_provider(self.cfg)
+        self.push_screen(
+            MenuScreen(
+                "Default Model",
+                "Choose between a local LLM (GGUF) and a cloud API model.",
+                [
+                    ("local_llm", "Local LLM (GGUF via llama-server)"),
+                    ("api_model", "API Model (OpenAI / Claude / Qwen / Groq / Grok / DeepSeek)"),
+                    ("model_id", f"Edit Model ID for current provider ({PROVIDER_NAMES.get(pid, pid)})"),
+                ],
+                current="local_llm" if pid == "gguf" else (
+                    "api_model" if pid in self.router.provider_ids() and pid != "mock" else None
+                ),
+            ),
+            lambda value: self._on_default_model_result(value) if value is not None else self._open_settings(),
+        )
+
+    def _on_default_model_result(self, result: str | None) -> None:
+        if result == "local_llm":
+            res = self.runtime.gguf_resolution()
+            if not res.ok:
+                self._log_error(res.error)
+                self._restore_chat_focus()
+                return
+            self._hot_swap_provider("gguf", "auto")
+            self._restore_chat_focus()
+        elif result == "api_model":
+            cloud = [
+                p for p in self.router.provider_ids()
+                if p in ("openai", "claude", "qwen", "groq", "grok", "deepseek")
+            ]
+            if not cloud:
+                self._log_error("No API providers available. Set an API key (e.g. OPENAI_API_KEY).")
+                self._restore_chat_focus()
+                return
+            self.push_screen(
+                MenuScreen(
+                    "API Model",
+                    "Pick the cloud provider for your default API model.",
+                    [(p, f"{PROVIDER_NAMES.get(p, p)} — {self.router.model_for(p)}") for p in cloud],
+                    current=active_provider(self.cfg),
+                ),
+                lambda value: self._on_api_provider_result(value) if value is not None else self._open_default_model_menu(),
+            )
+        elif result == "model_id":
+            pid = active_provider(self.cfg)
+            self.push_screen(
+                ValueScreen(
+                    f"Model ID · {PROVIDER_NAMES.get(pid, pid)}",
+                    self.router.model_for(pid),
+                    "Model name sent to the active provider",
+                ),
+                lambda value, p=pid: (
+                    self._hot_swap_provider(p, value)
+                    if value
+                    else self._open_default_model_menu()
+                ),
+            )
+        else:
+            self._open_default_model_menu()
+
+    def _on_api_provider_result(self, pid: str | None) -> None:
+        if pid:
+            self._hot_swap_provider(pid)
+        self._restore_chat_focus()
+
+    def _open_theme_menu(self) -> None:
+        current = str(self.cfg.get("ui", {}).get("theme") or self.theme)
+        self.push_screen(
+            MenuScreen(
+                "Theme",
+                "Pick a Textual color theme — applies instantly and is saved.",
+                [(name, name) for name in sorted(self.available_themes)],
+                current=current,
+            ),
+            lambda value: self._apply_theme_choice(value) if value is not None else self._open_settings(),
+        )
+
+    def _apply_theme_choice(self, name: str | None) -> None:
+        if name and name in self.available_themes:
+            self.theme = name
+            self.cfg.setdefault("ui", {})["theme"] = name
+            self.runtime.save()
+            self._log_system(f"Theme → {name} (saved)")
+        self._restore_chat_focus()
 
     # ------------------------------------------------------------------- buttons
     async def _action_refresh_stats(self) -> None:
@@ -906,7 +1192,7 @@ class FridayApp(App):
         self.runtime.refresh_capabilities()
         self.deps_report = await check_dependencies(self.paths, self.cfg, self.router)
         self._refresh_status()
-        self.push_screen(DepsScreen(self.deps_report))
+        self.push_screen(DepsScreen(self.deps_report), lambda _: self._restore_chat_focus())
 
     async def _action_workspace(self) -> None:
         res = await self.tools.execute("workspace_list", {"path": ""})

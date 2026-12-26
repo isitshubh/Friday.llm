@@ -565,7 +565,14 @@ def empty_path(tmp_path: Path, monkeypatch) -> Path:
 
 
 async def test_check_dependencies_explicit_lists(paths: Paths, cfg: dict, empty_path: Path, monkeypatch):
-    cfg = deep_merge(cfg, {"active": {"provider": "gguf"}, "deps": {"endpoint_timeout": 0.05}})
+    cfg = deep_merge(
+        cfg,
+        {
+            "active": {"provider": "gguf"},
+            "deps": {"endpoint_timeout": 0.05},
+            "providers": {"gguf": {"base_url": "http://127.0.0.1:9/v1"}},  # never a live local server
+        },
+    )
     report = await check_dependencies(paths, cfg)
     names = {i.name for i in report.items}
     for expected in (

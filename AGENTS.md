@@ -51,19 +51,23 @@ Never commit model files, API keys, or the SQLite database.
   Decisions are appended to `audit_log`. `auto_deny=True` is used by headless
   CLI commands. `Always Allow for Session` keys on `(action, target)`.
 - **Tools** (`tools.py`): `ToolBox.execute(name, args)` dispatches
-  workspace_*, knowledge_search/save, file_write/delete, run_shell, python,
-  download, open_url, remember. Sensitive actions request permission first.
-  Outputs are truncated to `caps.max_output_chars`.
+  workspace_*, knowledge_search/save, history_search, file_write/delete,
+  run_shell, python, download, open_url, remember. Sensitive actions request
+  permission first. Outputs are truncated to `caps.max_output_chars`.
 - **Router** (`llm.py`): OpenAI-compatible providers (OpenAI, Qwen, Groq,
   Grok, DeepSeek, llama-server) and Anthropic (`/messages`, SSE
   `text_delta`). `mock` delegates to `mock_provider.mock_stream`. Missing API
   keys, non-vision models with images, timeouts and GGUF mmproj requirements
   raise `ProviderError` with actionable text.
 - **Agent** (`agent.py`): builds the system prompt from persona + tool help +
-  retrieved knowledge + long-term memories, persists user/assistant messages
-  and episodic memories, fits the conversation into a char budget derived
-  from `caps.context_window`, streams tokens, executes fenced ```` ```tool ````
-  JSON blocks up to `caps.max_tool_steps`, appends `[Source: ...]` citations.
+  retrieved knowledge + long-term memories + cross-session history recall
+  (`Database.search_messages` / `search_memories`), persists user/assistant
+  messages and episodic memories, fits the conversation into a char budget
+  derived from `caps.context_window`, streams tokens, executes fenced
+  ```` ```tool ```` JSON blocks up to `caps.max_tool_steps`, appends
+  `[Source: ...]` citations. `use_compact_prompt` switches tiny local GGUF
+  models (`caps.compact_prompt: "auto"`) to a short prompt without heavy
+  retrieval.
   Tool protocol: model emits `{"name": ..., "arguments": {...}}`; app runs it
   and sends back the user message `TOOL RESULT [name] ok=...:\n...`.
 - **Runtime** (`runtime.py`): wires all services; `Telemetry` refreshes device
@@ -71,7 +75,13 @@ Never commit model files, API keys, or the SQLite database.
 - **Deps** (`deps.py`): `check_dependencies` returns a `DepReport` with
   explicit `working` / `not_working` items, each with detail + fix hint.
   Required items are core only; everything else is optional.
-- **UI** (`ui/app.py`): startup order = history → knowledge rescan → deps
+- **UI** (`ui/app.py`, `ui/modals.py`, `ui/app.tcss`): first launch (controlled
+  by `ui.show_home`, default `True`) shows `HomeScreen` with a big colored
+  FRIDAY logo and `New Chat`, `History`, `Settings`, `Exit`; `Settings` has
+  `LLM (LLM Settings)`, `Default Model (LLM, API Model)` and `Theme` (persisted
+  in `ui.theme`). `HistoryScreen` resumes saved sessions;
+  `Runtime.set_session` hot-swaps the active session across all services.
+  Startup order = history → knowledge rescan → deps
   check → log Working/Not Working → Daily Brief → refresh status/device →
   focus prompt. `startup_done` becomes True for tests. Layout auto-selects
   wide (>= `ui.compact_width`, default 100 cols) vs compact (2 columns below

@@ -1,13 +1,13 @@
-"""Textual modal screens: Provider/model swap, persona swap, dependency report."""
+"""Textual modal screens: logo/home menu, settings, history, model/persona, deps."""
 from __future__ import annotations
 
 from dataclasses import dataclass
 
 from rich.text import Text
-from textual import on
+from textual import events, on
 from textual.app import ComposeResult
 from textual.binding import Binding
-from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.containers import Grid, Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
 from textual.widgets import Button, Input, OptionList, Static
 from textual.widgets.option_list import Option
@@ -207,4 +207,285 @@ class DepsScreen(ModalScreen[None]):
         self.dismiss(None)
 
     def action_close(self) -> None:
+        self.dismiss(None)
+
+
+# ----------------------------------------------------------------------- home / logo
+BIG_LOGO = """\
+███████╗ █████╗ ██╗   ██╗██╗   ██╗██████╗  █████╗
+██╔════╝██╔══██╗╚██╗ ██╔╝╚██╗ ██╔╝██╔══██╗██╔══██╗
+█████╗  ███████║ ╚████╔╝  ╚████╔╝ ██████╔╝███████║
+██╔══╝  ██╔══██║  ╚██╔╝    ╚██╔╝  ██╔══██╗██╔══██║
+██║     ██║  ██║   ██║      ██║   ██████╔╝██║  ██║
+╚═╝     ╚═╝  ╚═╝   ╚═╝      ╚═╝   ╚═════╝ ╚═╝  ╚═╝"""
+
+MEDIUM_LOGO = """\
+ ___ ____ _____ _   _ ___ ____
+| __|  _ \\_   _| | | |_ _|  _ \\
+| _|| |_) || | | |_| || || |_) |
+|___|_.__/ |_|  \\___/|___|_.__/"""
+
+TINY_LOGO = """\
+╔═╗ ╦ ╔╦╗ ╦ ╔╗╔ ╔═╗ ╔═╗
+║═╬╗ ║  ║  ║ ║║║ ║╣  ╠═╣
+╚═╝╚ ╩  ╩  ╩ ╝╚╝ ╚═╝ ╩ ╩"""
+
+LOGO_GRADIENT = (
+    "bold bright_cyan",
+    "bold #4cc9f0",
+    "bold #4ea8de",
+    "bold #7aa2f7",
+    "bold #bb9af7",
+    "bold bright_magenta",
+)
+
+
+def friday_logo_text(width: int = 100) -> Text:
+    """Render a big colored FRIDAY banner that fits even on narrow phones."""
+    art = BIG_LOGO if width >= 60 else (MEDIUM_LOGO if width >= 40 else TINY_LOGO)
+    t = Text()
+    lines = art.splitlines()
+    for i, line in enumerate(lines):
+        style = LOGO_GRADIENT[min(i, len(LOGO_GRADIENT) - 1)]
+        t.append(line + "\n", style=style)
+    tagline = "JUST A RATHER VERY INTELLIGENT SYSTEM" if width >= 40 else "AI TERMINAL ASSISTANT"
+    t.append(tagline, style="bold yellow")
+    return t
+
+
+class HomeScreen(ModalScreen[str | None]):
+    """Fresh-start splash: big colored FRIDAY logo + main options."""
+
+    BINDINGS = [
+        Binding("escape", "cancel", "Continue chat"),
+        Binding("1", "opt_new", "New Chat", show=False),
+        Binding("2", "opt_history", "History", show=False),
+        Binding("3", "opt_settings", "Settings", show=False),
+        Binding("4", "opt_exit", "Exit", show=False),
+    ]
+
+    def __init__(self, summary: str = ""):
+        super().__init__()
+        self.summary = summary
+        self.home_buttons: list[Button] = []
+
+    def compose(self) -> ComposeResult:
+        with Vertical(classes="dialog home-dialog", id="home-dialog"):
+            yield Static(friday_logo_text(getattr(self.app, "size", None).width if getattr(self.app, "size", None) else 100), id="friday-logo", classes="friday-logo")
+            yield Static(self.summary, classes="home-subtitle")
+            with Grid(id="home-menu"):
+                yield Button("1 · New Chat", id="home-new", variant="primary", compact=True)
+                yield Button("2 · History", id="home-history", compact=True)
+                yield Button("3 · Settings", id="home-settings", compact=True)
+                yield Button("4 · Exit", id="home-exit", compact=True)
+
+    def on_mount(self) -> None:
+        if getattr(self.app, "_compact", False):
+            self.query_one(".dialog").add_class("compact")
+        self.home_buttons = [
+            self.query_one(f"#{bid}", Button)
+            for bid in ("home-new", "home-history", "home-settings", "home-exit")
+        ]
+        self.home_buttons[0].focus()
+
+    def on_resize(self, event: events.Resize) -> None:
+        self.query_one("#friday-logo", Static).update(friday_logo_text(event.size.width))
+
+    def on_key(self, event: events.Key) -> None:
+        if event.key in ("up", "left"):
+            idx = self.home_buttons.index(self.focused) if self.focused in self.home_buttons else 0
+            self.home_buttons[(idx - 1) % len(self.home_buttons)].focus()
+            event.stop()
+            event.prevent_default()
+        elif event.key in ("down", "right"):
+            idx = self.home_buttons.index(self.focused) if self.focused in self.home_buttons else 0
+            self.home_buttons[(idx + 1) % len(self.home_buttons)].focus()
+            event.stop()
+            event.prevent_default()
+
+    @on(Button.Pressed, "#home-new")
+    def _new(self) -> None:
+        self.dismiss("new")
+
+    @on(Button.Pressed, "#home-history")
+    def _history(self) -> None:
+        self.dismiss("history")
+
+    @on(Button.Pressed, "#home-settings")
+    def _settings(self) -> None:
+        self.dismiss("settings")
+
+    @on(Button.Pressed, "#home-exit")
+    def _exit(self) -> None:
+        self.dismiss("exit")
+
+    def action_opt_new(self) -> None:
+        self.dismiss("new")
+
+    def action_opt_history(self) -> None:
+        self.dismiss("history")
+
+    def action_opt_settings(self) -> None:
+        self.dismiss("settings")
+
+    def action_opt_exit(self) -> None:
+        self.dismiss("exit")
+
+    def action_cancel(self) -> None:
+        self.dismiss(None)
+
+
+class MenuScreen(ModalScreen[str | None]):
+    """Reusable keyboard/mouse menu for Settings and its submenus."""
+
+    BINDINGS = [Binding("escape", "cancel", "Back")]
+
+    def __init__(
+        self,
+        title: str,
+        subtitle: str = "",
+        options: list[tuple[str, str]] | None = None,
+        current: str | None = None,
+    ):
+        super().__init__()
+        self.title_text = title
+        self.subtitle_text = subtitle
+        self.options = options or []
+        self.current = current
+
+    def compose(self) -> ComposeResult:
+        with Vertical(classes="dialog", id="menu-dialog"):
+            yield Static(self.title_text, classes="dialog-title")
+            if self.subtitle_text:
+                yield Static(self.subtitle_text, classes="dialog-subtitle")
+            opts = []
+            for value, label in self.options:
+                mark = "  ● " if value == self.current else "  "
+                opts.append(Option(mark + label, id=value))
+            yield OptionList(*opts, id="menu-list", compact=True)
+            with Horizontal(classes="dialog-buttons"):
+                yield Button("Back", id="back", compact=True)
+
+    def on_mount(self) -> None:
+        if getattr(self.app, "_compact", False):
+            self.query_one(".dialog").add_class("compact")
+        ol = self.query_one("#menu-list", OptionList)
+        if self.current is not None:
+            for i, (value, _label) in enumerate(self.options):
+                if value == self.current:
+                    ol.highlighted = i
+                    break
+        ol.focus()
+
+    @on(OptionList.OptionSelected, "#menu-list")
+    def _on_selected(self, event: OptionList.OptionSelected) -> None:
+        self.dismiss(event.option.id)
+
+    @on(Button.Pressed, "#back")
+    def _on_back(self) -> None:
+        self.dismiss(None)
+
+    def action_cancel(self) -> None:
+        self.dismiss(None)
+
+
+class ValueScreen(ModalScreen[str | None]):
+    """Small numeric/text input screen for LLM settings."""
+
+    BINDINGS = [Binding("escape", "cancel", "Cancel")]
+
+    def __init__(self, title: str, current: str, hint: str = ""):
+        super().__init__()
+        self.title_text = title
+        self.current = current
+        self.hint = hint
+
+    def compose(self) -> ComposeResult:
+        with Vertical(classes="dialog", id="value-dialog"):
+            yield Static(self.title_text, classes="dialog-title")
+            if self.hint:
+                yield Static(self.hint, classes="dialog-subtitle")
+            yield Input(value=self.current, id="value-input", compact=True)
+            with Horizontal(classes="dialog-buttons"):
+                yield Button("Apply", id="apply", variant="primary", compact=True)
+                yield Button("Cancel", id="cancel", compact=True)
+
+    def on_mount(self) -> None:
+        if getattr(self.app, "_compact", False):
+            self.query_one(".dialog").add_class("compact")
+        inp = self.query_one("#value-input", Input)
+        inp.focus()
+        inp.cursor_position = len(self.current)
+
+    @on(Input.Submitted, "#value-input")
+    def _on_submit(self) -> None:
+        self.dismiss(self.query_one("#value-input", Input).value.strip())
+
+    @on(Button.Pressed, "#apply")
+    def _on_apply(self) -> None:
+        self.dismiss(self.query_one("#value-input", Input).value.strip())
+
+    @on(Button.Pressed, "#cancel")
+    def _on_cancel(self) -> None:
+        self.dismiss(None)
+
+    def action_cancel(self) -> None:
+        self.dismiss(None)
+
+
+class HistoryScreen(ModalScreen[str | None]):
+    """Browse saved chats and resume one, or start a new chat."""
+
+    BINDINGS = [Binding("escape", "cancel", "Back")]
+
+    def __init__(self, sessions: list[dict], current_session: str):
+        super().__init__()
+        self.sessions = sessions
+        self.current_session = current_session
+
+    def compose(self) -> ComposeResult:
+        with Vertical(classes="dialog", id="history-dialog"):
+            yield Static("Chat History", classes="dialog-title")
+            yield Static("Pick a saved session to resume (all chats stay in SQLite).", classes="dialog-subtitle")
+            if self.sessions:
+                opts = []
+                for s in self.sessions:
+                    when = str(s.get("last_at", ""))[:16].replace("T", " ")
+                    title = str(s.get("title", ""))[:52]
+                    mark = "● " if s["session_id"] == self.current_session else "  "
+                    label = f"{mark}{title}  ({s['messages']} msgs · {when})"
+                    opts.append(Option(label, id=s["session_id"]))
+                yield OptionList(*opts, id="history-list", compact=True)
+            else:
+                yield Static("No saved conversations yet. Start a New Chat!", classes="dialog-subtitle")
+            with Horizontal(classes="dialog-buttons"):
+                yield Button("New Chat", id="new-chat", variant="primary", compact=True)
+                yield Button("Back", id="back", compact=True)
+
+    def on_mount(self) -> None:
+        if getattr(self.app, "_compact", False):
+            self.query_one(".dialog").add_class("compact")
+        ol = self.query_one("#history-list", OptionList) if self.sessions else None
+        if ol is not None:
+            for i, s in enumerate(self.sessions):
+                if s["session_id"] == self.current_session:
+                    ol.highlighted = i
+                    break
+            ol.focus()
+        else:
+            self.query_one("#new-chat", Button).focus()
+
+    @on(OptionList.OptionSelected, "#history-list")
+    def _on_selected(self, event: OptionList.OptionSelected) -> None:
+        self.dismiss(event.option.id)
+
+    @on(Button.Pressed, "#new-chat")
+    def _on_new(self) -> None:
+        self.dismiss("__new__")
+
+    @on(Button.Pressed, "#back")
+    def _on_back(self) -> None:
+        self.dismiss(None)
+
+    def action_cancel(self) -> None:
         self.dismiss(None)

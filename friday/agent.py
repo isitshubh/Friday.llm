@@ -147,6 +147,19 @@ def fit_messages(messages: list[dict], budget_chars: int, system_share: float = 
     return [sys_msg] + selected
 
 
+TINY_MODEL_RE = re.compile(r"(?:^|[^0-9])(?:[0-9]+(?:\.[0-9]+)?m|0\.[1-5]b)(?:[^0-9]|$)", re.I)
+
+
+def use_compact_prompt(pid: str, model: str, caps: dict) -> bool:
+    """Very small local GGUF models need a short system prompt to stay coherent."""
+    mode = str(caps.get("compact_prompt", "auto")).strip().lower()
+    if mode in ("true", "1", "always", "yes"):
+        return True
+    if mode in ("false", "0", "never", "no"):
+        return False
+    return pid == "gguf" and bool(TINY_MODEL_RE.search(model or ""))
+
+
 def build_system_prompt(
     persona_prompt: str,
     tools_help: str,
@@ -155,9 +168,29 @@ def build_system_prompt(
     cfg: dict,
     provider_info: str,
     persona_name: str,
+    history_context: str = "",
+    compact: bool = False,
 ) -> str:
     caps = cfg["caps"]
     now = datetime.now().strftime("%Y-%m-%d %H:%M")
+    if compact:
+        parts = [
+            persona_prompt.splitlines()[0] if persona_prompt else "You are FRIDAY.",
+            f"Time: {now}. Setup: {provider_info} · {persona_name}.",
+            "workspace/ is your sandbox; data.for.llm/ is the knowledge base; data/ is managed by FRIDAY.",
+            'To use a tool, output ONLY one ```tool block: {"name": "TOOL_NAME", "arguments": {...}} — never write code or explain the tool.',
+            'Example — User: "list workspace" → FRIDAY: ```tool\n{"name": "workspace_list", "arguments": {"path": ""}}\n```',
+            "Tools: " + tools_help.strip() if tools_help else "",
+            "Prefer knowledge_search for notes and history_search to recall earlier chats. Otherwise reply briefly in plain text.",
+        ]
+        if memories:
+            parts.append("Memories: " + " | ".join(m[:140] for m in memories[:2]))
+        if history_context:
+            parts.append("Past chat recall:\n" + history_context[:400])
+        if knowledge_context:
+            parts.append("Knowledge:\n" + knowledge_context[:400])
+        return "\n".join(parts)
+
     parts = [
         persona_prompt,
         "",
@@ -179,12 +212,19 @@ def build_system_prompt(
         "The app runs it and sends back a user message starting with \"TOOL RESULT [name]\". Then either call one more tool or give the final answer. Never invent tool results; if a tool is denied, respect the denial.",
         "Shell commands, downloads (curl/wget), browser links, overwriting/deleting existing data.for.llm/ files and any change outside workspace/ are automatically queued for the user's approval. Do not ask for permission in text first — just call the tool and the app will prompt.",
         "Prefer knowledge_search before answering questions about the user's notes; prefer workspace_* tools for project files.",
+        "Use history_search to recall earlier chats across all sessions when the user asks about past conversations, decisions, or preferences.",
         "",
         "## Tools",
         tools_help,
     ]
     if memories:
         parts += ["", "## Long-term memories about the user / project"] + [f"- {m}" for m in memories]
+    if history_context:
+        parts += [
+            "",
+            "## Relevant conversation history from earlier sessions (use it to recall; call history_search for more)",
+            history_context,
+        ]
     if knowledge_context:
         parts += [
             "",
@@ -271,14 +311,51 @@ class FridayAgent:
         retrieval_query = user_text
         if images and retrieval_query.startswith("[Camera frame"):
             retrieval_query = "camera frame image description"
-        max_retrieval = max(500, min(2000, int(budget * 0.16)))
-        knowledge_context, sources = self.kb.retrieve_for_prompt(retrieval_query, max_chars=max_retrieval, limit=3)
+        compact = use_compact_prompt(pid, model, caps)
+        if compact:
+            # Skip heavyweight retrieval and long tool specs on tiny models; tools still work.
+            max_retrieval = 0
+            knowledge_context, sources = "", []
+            tools_help = (
+                "workspace_list, workspace_read, workspace_write, knowledge_search, "
+                "history_search, remember, python, run_shell, download, open_url"
+            )
+        else:
+            max_retrieval = max(500, min(2000, int(budget * 0.16)))
+            knowledge_context, sources = self.kb.retrieve_for_prompt(
+                retrieval_query, max_chars=max_retrieval, limit=3
+            )
         memory_rows = self.db.recent_memories(limit=3, kinds=("longterm", "fact"))
         memories = [f"[{r['kind']}] {r['content'][:220]}" for r in memory_rows]
 
+        # 2b. Recall relevant conversation history from other sessions + matching episodic memories.
+        history_limit = max(300, min(900, int(budget * 0.12)))
+        history_lines: list[str] = []
+        try:
+            matched = self.db.search_messages(retrieval_query, limit=5, exclude_session=sid)
+            for row in reversed(matched):
+                who = "User" if row["role"] == "user" else "FRIDAY"
+                text = re.sub(r"\[Source: data\.for\.llm/[^\]]+\]", "", row["content"])
+                text = re.sub(r"\s+", " ", text).strip()[:200]
+                history_lines.append(f"- [{str(row['created_at'])[:10]} · {row['session_id']}] {who}: {text}")
+            mem_rows = self.db.search_memories(retrieval_query, limit=3, kinds=("episodic",))
+            for row in reversed(mem_rows):
+                history_lines.append(f"- [memory] {re.sub(r'\\s+', ' ', row['content']).strip()[:200]}")
+        except Exception:
+            history_lines = []
+        history_context = "\n".join(history_lines)[:history_limit]
+
         provider_info = f"{self.router.provider_name(pid)} / {model}"
         system = build_system_prompt(
-            persona.prompt, self.tools.help_text(), knowledge_context, memories, self.cfg, provider_info, persona.name
+            persona.prompt,
+            self.tools.help_text(),
+            knowledge_context,
+            memories,
+            self.cfg,
+            provider_info,
+            persona.name,
+            history_context=history_context,
+            compact=compact,
         )
         raw: list[dict] = [{"role": "system", "content": system}] + history
 

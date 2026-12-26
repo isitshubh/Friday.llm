@@ -69,6 +69,14 @@ class Runtime:
     def save(self) -> None:
         save_config(self.cfg, self.paths)
 
+    def set_session(self, session_id: str) -> None:
+        """Switch the active chat session without restarting any services."""
+        self.session_id = session_id
+        self.db.meta_set("current_session_id", session_id)
+        self.agent.session_id = session_id
+        self.tools.session_id = session_id
+        self.queue.session_id = session_id
+
     def active(self) -> tuple[str, str, str]:
         pid = active_provider(self.cfg)
         return pid, self.router.model_for(pid), active_persona(self.cfg)

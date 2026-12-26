@@ -31,6 +31,7 @@ TOOL_SPECS: dict[str, str] = {
     "download": "download(url, dest=\"\") — download an http(s) URL with curl/wget into workspace/ (default workspace/downloads/). ALWAYS requires approval.",
     "open_url": "open_url(url) — open an http(s) link in the system browser. ALWAYS requires approval.",
     "remember": "remember(content, kind=\"longterm\") — store a long-term memory/fact about the user or project.",
+    "history_search": "history_search(query) — search past conversations across ALL chat sessions to recall what the user said before (read-only).",
 }
 
 HIGH_RISK_PATTERNS = [
@@ -520,3 +521,19 @@ class ToolBox:
             kind = "longterm"
         self.db.add_memory(content, kind=kind, session_id=self.session_id)
         return ToolResult(True, f"Remembered ({kind}): {content[:200]}")
+
+    async def _tool_history_search(self, args: dict) -> ToolResult:
+        query = _s(args.get("query")).strip()
+        if not query:
+            return ToolResult(False, "query is required")
+        limit = max(1, min(20, int(args.get("limit", 8) or 8)))
+        rows = self.db.search_messages(query, limit=limit)
+        if not rows:
+            return ToolResult(True, f"No past conversation messages matched '{query}'.")
+        lines = []
+        for row in reversed(rows):
+            when = str(row["created_at"])[:16].replace("T", " ")
+            who = "User" if row["role"] == "user" else "FRIDAY"
+            text = re.sub(r"\s+", " ", row["content"]).strip()[:260]
+            lines.append(f"[{when} · {row['session_id']}] {who}: {text}")
+        return ToolResult(True, f"History matches for '{query}':\n" + "\n".join(lines))

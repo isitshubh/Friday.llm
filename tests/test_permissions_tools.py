@@ -504,7 +504,7 @@ async def test_unknown_tool_and_error_handling(make_tools):
     assert set(tools.names()) == {
         "workspace_list", "workspace_read", "workspace_write", "workspace_delete",
         "knowledge_search", "knowledge_save", "file_write", "file_delete", "run_shell",
-        "python", "download", "open_url", "remember",
+        "python", "download", "open_url", "remember", "history_search",
     }
     assert "run_shell(command)" in tools.help_text()
 

@@ -124,6 +124,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "max_tool_steps": 4,
         "llm_max_tokens": 600,
         "temperature": 0.4,
+        "compact_prompt": "auto",  # "auto" | true | false — short prompt for tiny local GGUF models
     },
     "low_ram": {
         "enabled": "auto",  # "auto" | true | false
@@ -157,7 +158,12 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "max_code_chars": 20000,
     },
     "brief": {"memory_hours": 24, "memory_limit": 5},
-    "ui": {"compact_width": 100, "log_max_lines": 500},
+    "ui": {
+        "compact_width": 100,
+        "log_max_lines": 500,
+        "show_home": True,  # show the FRIDAY logo + start menu on launch
+        "theme": "textual-dark",
+    },
 }
 
 

@@ -26,13 +26,20 @@ python -m friday                # launch the TUI
 ## 2. Optional: local GGUF models (llama.cpp)
 
 ```sh
-sudo apt install build-essential cmake git libcurl4-openssl-dev
-# build llama.cpp (llama-server) and put it on PATH, or download a release
+sudo apt install build-essential cmake git libcurl4-openssl-dev libgomp1
+# build llama.cpp (llama-server) and put it on PATH, or unzip a prebuilt
+# release keeping llama-server and its libggml-*.so libraries in the SAME folder
 mkdir -p llm.local
-cp /path/to/model-q4_k_m.gguf llm.local/
+# tiny tested models (Q2_K):
+#   Qwen2.5-0.5B-Instruct-Q2_K.gguf  (323 MB, default)
+#   SmolLM2-135M-Instruct-Q2_K.gguf  (85 MB, ultra-small fallback)
+cp /path/to/model.gguf llm.local/
 ```
 
 - Serve on `127.0.0.1:8080`: `llama-server -m llm.local/<model>.gguf --host 127.0.0.1 --port 8080`.
+- If `llama-server` reports `no backends are loaded`, keep `libggml-cpu-*.so`
+  beside the `llama-server` binary (or set `LD_LIBRARY_PATH` to that folder);
+  `GGML_BACKEND_PATH` expects a single `.so`, not a directory.
 - For vision, also place a companion `mmproj-<name>.gguf` in `llm.local/` and add `--mmproj llm.local/mmproj-<name>.gguf`.
 - FRIDAY detects model and projector files in `llm.local/`, validates them
   before GGUF requests, and reports the endpoint under `gguf-endpoint` with a
