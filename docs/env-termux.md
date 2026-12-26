@@ -32,7 +32,9 @@ cp ~/storage/downloads/model-q4_k_m.gguf llm.local/
 - Prefer small quantized models on phones: `Qwen2.5-0.5B-Instruct-Q2_K.gguf`
   (323 MB) for usable chat, or `SmolLM2-135M-Instruct-Q2_K.gguf` (85 MB) when
   RAM is extremely tight. FRIDAY auto-shortens the system prompt for these.
-- Start `llama-server -m llm.local/<model>.gguf -c 2048 --threads 2 --host 127.0.0.1 --port 8080`.
+- Start with `friday-model` (uses `scripts/start-local-model.sh` and
+  `data/config.json`), or directly
+  `llama-server -m llm.local/<model>.gguf -c 2048 --threads 2 --host 127.0.0.1 --port 8080`.
 - Keep `libggml-cpu-*.so` beside `llama-server`; if you get
   `no backends are loaded`, run it with `LD_LIBRARY_PATH=<folder-with-libggml>`,
   not `GGML_BACKEND_PATH=<dir>` (that variable wants a single `.so` file).

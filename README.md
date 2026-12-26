@@ -93,7 +93,8 @@ request is pending, Up/Down cycles the three choices and Enter confirms.
   automatically uses a compact system prompt so they stay coherent; override
   with `caps.compact_prompt` (`"auto"`, `true`, `false`). Vision needs a
   companion `mmproj-*.gguf` in `llm.local/` and `--mmproj` on the server
-  command.
+  command. Start the server with `friday-model` (or
+  `scripts/start-local-model.sh [model.gguf]`), then launch `friday`.
 - **Cloud**: OpenAI, Claude (Anthropic), Qwen (DashScope), Groq, Grok (xAI),
   DeepSeek. Keys come from environment variables, e.g. `OPENAI_API_KEY`.
 - **Mock**: set `FRIDAY_MOCK=1` (or `provider:mock` enabled) for an offline

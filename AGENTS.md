@@ -24,6 +24,7 @@ workspace/              sandbox with full RW access
 data/                   runtime state: friday.sqlite, config.json, camera/
 docs/env-termux.md      Termux-specific system deps
 docs/env-linux-mint.md  Linux Mint/Debian system deps
+scripts/                start-local-model.sh (llama-server launcher)
 tests/                  pytest suite
 ```
 
