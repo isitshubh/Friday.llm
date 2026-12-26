@@ -1,0 +1,6 @@
+# FRIDAY core runtime — required for text chat, SQLite storage and the TUI.
+textual>=8.0,<9
+httpx>=0.27
+
+# Optional: image capping with Pillow (camera/vision). ffmpeg is a fallback.
+# pillow>=10.0

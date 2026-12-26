@@ -1,0 +1,339 @@
+Screen {
+    background: $surface;
+    color: $text;
+}
+
+#root {
+    layout: vertical;
+    height: 1fr;
+    width: 1fr;
+}
+
+/* ------------------------------------------------------------------ status bar */
+#status-bar {
+    height: auto;
+    padding: 0 1;
+    background: $primary-background;
+    color: $text;
+}
+
+/* ---------------------------------------------------------------- action buttons */
+#actions {
+    height: auto;
+    layout: grid;
+    grid-rows: auto;
+    grid-gutter: 0;
+    padding: 0 1;
+    background: $surface;
+}
+
+#actions.cols-2 {
+    grid-size-columns: 2;
+}
+
+#actions.cols-3 {
+    grid-size-columns: 3;
+}
+
+#actions.cols-4 {
+    grid-size-columns: 4;
+}
+
+#actions.cols-6 {
+    grid-size-columns: 6;
+}
+
+#actions.cols-11 {
+    grid-size-columns: 11;
+}
+
+#actions.compact Button,
+#actions.wide Button {
+    width: 1fr;
+    min-width: 0;
+}
+
+#actions Button {
+    height: 1;
+    min-width: 0;
+    border: none;
+    padding: 0 1;
+    margin: 0;
+    background: $boost;
+    color: $text;
+}
+
+#actions Button:hover {
+    background: $primary 40%;
+}
+
+#actions Button:focus {
+    background: $primary;
+    color: $text;
+    text-style: bold;
+}
+
+/* --------------------------------------------------------------------- body */
+#body {
+    height: 1fr;
+    width: 1fr;
+}
+
+#body.wide {
+    layout: horizontal;
+}
+
+#body.compact {
+    layout: vertical;
+}
+
+#session-panel {
+    border: round $primary;
+    background: $surface;
+    height: 1fr;
+    width: 1fr;
+}
+
+#body.wide #session-panel {
+    width: 1fr;
+}
+
+#chat-log {
+    height: 1fr;
+    width: 1fr;
+    background: $surface;
+    padding: 0 1;
+    scrollbar-size-vertical: 1;
+}
+
+#live-response {
+    height: auto;
+    max-height: 6;
+    padding: 0 1;
+    background: $boost;
+    color: $text;
+}
+
+#device-panel {
+    border: round $accent;
+    background: $surface;
+    height: 1fr;
+    scrollbar-size-vertical: 1;
+}
+
+#body.wide #device-panel {
+    width: 42%;
+    min-width: 32;
+    max-width: 54;
+}
+
+#body.compact #device-panel {
+    width: 1fr;
+    height: 25%;
+    min-height: 4;
+    max-height: 7;
+}
+
+#device-details {
+    padding: 0 1;
+    height: auto;
+    width: 1fr;
+}
+
+/* ----------------------------------------------------------- permission queue */
+#permission-panel {
+    height: auto;
+    border: round $warning;
+    background: $surface;
+    padding: 0 1;
+}
+
+#permission-preview {
+    height: auto;
+    color: $text;
+}
+
+#permission-buttons {
+    height: auto;
+    width: 1fr;
+}
+
+#permission-buttons Button {
+    height: 1;
+    min-width: 0;
+    margin: 0 1 0 0;
+    padding: 0 1;
+    border: none;
+}
+
+#perm-once {
+    background: $success;
+    color: $text;
+}
+
+#perm-session {
+    background: $primary;
+    color: $text;
+}
+
+#perm-deny {
+    background: $error;
+    color: $text;
+}
+
+#permission-buttons Button:focus {
+    text-style: bold reverse;
+}
+
+#permission-buttons Button:disabled {
+    background: $surface-lighten-1;
+    color: $text-muted;
+    text-style: dim;
+}
+
+#root.compact #permission-panel.empty {
+    display: none;
+}
+
+#permission-buttons.narrow Button {
+    padding: 0;
+}
+
+#permission-buttons.narrow Button:last-of-type {
+    margin-right: 0;
+}
+
+/* ------------------------------------------------------------------- prompt */
+#prompt-bar {
+    height: auto;
+    padding: 0 1;
+    background: $surface;
+}
+
+#prompt {
+    width: 1fr;
+}
+
+#prompt-bar Button {
+    height: 1;
+    min-width: 0;
+    margin: 0 0 0 1;
+    padding: 0 1;
+    border: none;
+}
+
+#btn-send {
+    background: $primary;
+    color: $text;
+}
+
+#btn-send:disabled {
+    background: $surface-lighten-1;
+    color: $text-muted;
+}
+
+#btn-clear {
+    background: $boost;
+    color: $text;
+}
+
+#hints {
+    height: 1;
+    padding: 0 1;
+    color: $text-muted;
+    background: $surface;
+}
+
+/* ------------------------------------------------------------------- modals */
+ProviderScreen, PersonaScreen, DepsScreen {
+    align: center middle;
+    background: $background 60%;
+}
+
+.dialog {
+    width: 84%;
+    max-width: 88;
+    height: auto;
+    max-height: 94%;
+    border: round $primary;
+    background: $surface;
+    padding: 1 2;
+}
+
+.dialog.compact {
+    width: 96%;
+    padding: 0 1;
+    max-height: 96%;
+}
+
+.dialog-title {
+    height: auto;
+    text-style: bold;
+    color: $primary;
+}
+
+.dialog-subtitle {
+    height: auto;
+    color: $text-muted;
+    margin-bottom: 1;
+}
+
+.dialog.compact .dialog-subtitle {
+    display: none;
+}
+
+.field-label {
+    height: auto;
+    color: $text-muted;
+    margin-top: 1;
+}
+
+.dialog OptionList {
+    height: auto;
+    max-height: 10;
+    background: $boost;
+}
+
+.dialog.compact OptionList {
+    max-height: 7;
+}
+
+.dialog Input {
+    height: 1;
+    padding: 0 1;
+    border: none;
+    background: $boost;
+}
+
+.dialog Input:focus {
+    background: $primary 30%;
+}
+
+.dialog-buttons {
+    height: auto;
+    align-horizontal: right;
+    margin-top: 1;
+}
+
+.dialog-buttons Button {
+    height: 1;
+    min-width: 8;
+    border: none;
+    margin-left: 1;
+    padding: 0 1;
+}
+
+#deps-scroll {
+    height: auto;
+    max-height: 16;
+    background: $boost;
+    padding: 0 1;
+}
+
+.dialog.compact #deps-scroll {
+    max-height: 12;
+}
+
+#deps-content {
+    height: auto;
+}

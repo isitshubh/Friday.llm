@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+data/*.sqlite
+data/*.sqlite-*
+data/config.json
+data/camera/
+llm.local/*.gguf
+llm.local/*.bin
+.env
