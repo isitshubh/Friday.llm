@@ -120,13 +120,14 @@ with `/model <provider>` or `/model <provider> <model>`, and list them with
   edges) — centered **Fresh Start** screen (blocky `FRIDAY` wordmark +
   auto-growing multi-line prompt, min 3 / max 8 rows; Enter submits,
   Shift+Enter adds a newline) and an **Active Conversation** screen
-  (diagnostics, live response, metrics, composer). Fresh Start always starts
+  (compact startup digest, live response, metrics, composer). Fresh Start always starts
   a new chat and hides the side panel; old chats remain under `/history`. No
   option buttons or menus, every option is a `/command`; slash prefix
   autocomplete (`/he` → `/help`, Tab/arrows cycle, Enter runs). On Active
   Conversation at >= 100 columns a side panel shows a live RAM usage chart box
   plus device/service details; below that it is hidden automatically. Text and
-  layout adjust to terminal width/height.
+  layout adjust to terminal width/height; `/capabilities`, `/deps` and
+  `/brief` wrap cleanly on demand while startup shows only a short digest.
 - **Games vs AI**: offline, no model needed. `/games` lists 14 games;
   `/game tic-tac-toe 5` starts and moves, `/move <move>`, `/resign`.
 

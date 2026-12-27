@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 
+from rich.console import Console
 from rich.text import Text
 
 HIGHLIGHT_RE = re.compile(
@@ -88,32 +89,61 @@ def fresh_wordmark_text(width: int = 100, height: int | None = None) -> Text:
     return t
 
 
+def wrap_rich_text(text: Text, width: int) -> Text:
+    """Wrap styled Rich text to ``width`` columns with hanging indentation.
+
+    List markers (`` 1.``, ``•``, ``✓``, ``✗``), bullets and leading indent are
+    preserved so wrapped continuation lines stay aligned and terminal output
+    never clips or turns into a ragged wall of text.
+    """
+    width = max(8, int(width))
+    console = Console(width=width, force_terminal=False, color_system=None, legacy_windows=False)
+    out = Text()
+    for line_no, raw_line in enumerate(text.split("\n")):
+        if line_no:
+            out.append("\n")
+        plain = raw_line.plain
+        if not plain:
+            continue
+        match = re.match(r"^(\s*(?:\d+\.|•|✓|✗|[›·-])?\s*)", plain)
+        prefix_len = len(match.group(1)) if match else 0
+        if prefix_len >= len(plain):
+            prefix_len = len(plain) - len(plain.lstrip())
+        prefix = raw_line[:prefix_len]
+        body = raw_line[prefix_len:]
+        out.append_text(prefix)
+        wrapped = body.wrap(console, max(4, width - prefix_len))
+        if not wrapped:
+            continue
+        out.append_text(wrapped[0])
+        continuation = " " * prefix_len
+        for wrapped_line in wrapped[1:]:
+            out.append("\n" + continuation)
+            out.append_text(wrapped_line)
+    while out.plain.endswith("\n"):
+        out.rstrip()
+    return out
+
+
 def format_capabilities_text(deps_report=None) -> Text:
-    """Numbered 'what FRIDAY can really do' diagnostics with styled sections."""
+    """Compact, clean 'what FRIDAY can really do' diagnostics."""
     t = Text()
-    t.append("What FRIDAY can really do (working capabilities depend on /deps):\n", style="bold #f8fafc")
+    t.append(
+        "What FRIDAY can really do (working capabilities depend on /deps):\n",
+        style="bold #f8fafc",
+    )
     features = [
-        ("Chat with memory", " — local GGUF via llama-server, or cloud OpenAI/Claude/Qwen/Groq/Grok/DeepSeek. "
-         "SQLite sessions, episodic + long-term memories, recall across past chats."),
-        ("Live web", " — /web <query> or the web_search tool finds current facts/news; /fetch <url> or "
-         "web_fetch reads a public page. Needs internet (DuckDuckGo HTML + Wikipedia fallback)."),
-        ("Workspace control", " — workspace/ is FRIDAY's full read/write/delete sandbox: /dir, /workspace, "
-         "workspace_* tools (no approval needed)."),
-        ("Knowledge base", " — data.for.llm/ is auto-indexed (FTS5); /search, /scan, knowledge_search/save "
-         "with [Source: data.for.llm/...] citations; AI notes go to data.for.llm/generated/."),
-        ("Reusable bots", " — bots/classic/ on-demand prompt bots and bots/automation/ scheduled bots; "
-         "/bots, /bot new/show/run/schedule/delete; bot_* tools let FRIDAY create/use them."),
-        ("Local model control", " — /models lists llm.local/*.gguf and hot-swaps models; /restart restarts "
-         "llama-server; auto-starts on launch and recovers mid-chat."),
-        ("Games vs AI", " — /games lists 14 local games; /game <id> [move], /move <move>, /resign. "
-         "No model tokens needed."),
-        ("Permission Queue", " — shell, downloads, opening URLs, writes/deletes outside workspace and "
-         "knowledge overwrites ask with exact previews (Approve Once / Always Allow / Deny); audit_log."),
-        ("Restricted Python", " — /python runs allowlisted modules with workspace-only file access, "
-         "timeout, memory and step limits (no approval needed)."),
-        ("Voice & camera (optional)", " — TTS/STT and camera frame analysis when system tools exist; "
-         "missing backends are reported in /deps with fix hints."),
-        ("Low-RAM safeguards", " — context/image/output/tool caps tuned automatically and safely truncated."),
+        ("Chat with memory", " — local GGUF or cloud (OpenAI/Claude/Qwen/Groq/Grok/DeepSeek) · SQLite history"),
+        ("Live web", " — /web <query> · /fetch <url> (needs internet)"),
+        ("Workspace control", " — /dir · /workspace sandbox (read/write/delete)"),
+        ("Knowledge base", " — /search · /scan · data.for.llm/ auto-indexed"),
+        ("Reusable bots", " — /bots · /bot new/run/schedule/delete (classic + automation)"),
+        ("Local model control", " — /models · /restart (hot-swap + auto-start)"),
+        ("Games vs AI", " — 14 local games: /games · /game · /move · /resign"),
+        ("Permission Queue", " — Approve Once / Always Allow / Deny · audit_log"),
+        ("Restricted Python", " — /python (workspace-only sandbox)"),
+        ("Voice & camera (optional)", " — /deps shows available backends and fixes"),
+        ("Low-RAM safeguards", " — automatic context/output/tool caps"),
     ]
     for idx, (title, body) in enumerate(features, 1):
         t.append(f"  {idx:>2}. ", style="bold #7dcfff")
@@ -121,30 +151,27 @@ def format_capabilities_text(deps_report=None) -> Text:
         t.append_text(highlighted_text(body))
         t.append("\n")
     missing = list(getattr(deps_report, "not_working", []) or [])
-    t.append("\nNot available on this device right now (reported in /deps)\n", style="bold #e0af68")
-    if missing:
-        for item in missing:
-            t.append("  • ", style="#e0af68")
-            t.append(f"{item.name}", style="bold #c9d1d9")
-            t.append(f" — {item.detail}\n", style="#9ca3af")
-    else:
-        t.append("  • Nothing missing — run /deps to refresh.\n", style="#9ca3af")
-    t.append("\nHonest caveat:\n", style="bold #d18f6a")
     t.append(
-        "  Tiny local models (~0.5B or less) are unreliable at autonomous tool-calling. Slash commands, "
-        "explicit \"search the web for ...\" requests, bots, games and history recall work deterministically; "
-        "complex tool use is far more reliable with a larger local model or a cloud model.\n",
+        "\nNot available on this device right now (reported in /deps):\n",
+        style="bold #e0af68",
+    )
+    if missing:
+        t.append("  " + ", ".join(item.name for item in missing) + "\n", style="#9ca3af")
+    elif deps_report is not None:
+        t.append("  none — every check is available\n", style="#9ca3af")
+    else:
+        t.append("  run /deps to check this device\n", style="#9ca3af")
+    t.append("  Honest caveat: ", style="bold #d18f6a")
+    t.append(
+        "~0.5B local models are unreliable at tool calling; slash commands, web, bots and games still work.\n",
         style="#c9d1d9",
     )
-    t.append("\nImportant security note\n", style="bold #bb9af7")
+    t.append("  Important security note: ", style="bold #bb9af7")
     t.append(
-        "  Never paste API keys or GitHub tokens into chat. Keys live in environment variables, not "
-        "data/config.json. Sensitive actions go through the Permission Queue and every decision is "
-        "written to audit_log.\n",
+        "never paste keys or tokens in chat; sensitive actions use the Permission Queue (audit_log).",
         style="#c9d1d9",
     )
     return t
-
 
 def deps_rich_text(report) -> Text:
     """Render the dependency report as two explicit lists (Working / Not Working)."""
@@ -156,8 +183,6 @@ def deps_rich_text(report) -> Text:
     t.append("\n")
     bad_style = "bold red" if report.required_failures else "bold #e0af68"
     t.append(f"Not Working ({len(report.not_working)})\n", style=bad_style)
-    if report.not_working:
-        t.append("Not available on this device right now (reported in /deps)\n", style="#e0af68")
     if not report.not_working:
         t.append("  (none)\n", style="dim")
     for item in report.not_working:

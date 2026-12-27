@@ -141,11 +141,16 @@ Never commit model files, API keys, or the SQLite database.
   The prompt is multi-line: `Enter` submits (`PromptArea.Submitted`),
   `Shift+Enter`/`Ctrl+J` inserts a newline; it auto-grows with wrapped text.
   Theme `friday-dark` is true-black with sharp square borders (no `round`
-  borders anywhere). Welcome diagnostics
-  (`format_capabilities_text`: numbered cyan features, amber "Not available
-  ... reported in /deps", terracotta "Honest caveat:", purple "Important
-  security note") plus Dependency Check and Daily Brief are logged only on
-  transition/startup active, not on Fresh Start. No option panels, menus,
+  borders anywhere). On first transition to Active (never on Fresh Start) a
+  compact startup digest logs `FRIDAY ready`, a Dependency Check summary
+  (`Working (N) · Not Working (M)` → `/deps`), Daily Brief summary/details,
+  and command hints. Full `/capabilities` (`format_capabilities_text`:
+  numbered cyan features, amber "Not available ... reported in /deps",
+  terracotta "Honest caveat:", purple "Important security note"), `/deps`
+  (`deps_rich_text` Working/Not Working lists + fix hints) and `/brief` stay
+  on demand. All long log blocks use `wrap_rich_text` to wrap at the chat
+  log's scrollable width with hanging indents (no clipping, no ragged
+  wraps). No option panels, menus,
   modals or action buttons exist; only the three Permission Queue buttons
   (`#perm-once`, `#perm-session`, `#perm-deny`) are present. Prefix
   autocomplete on both prompts (`COMMAND_SPECS`, `#fresh-suggestions`/

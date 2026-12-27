@@ -125,13 +125,15 @@ providers can be missing at once; swap to whichever one has a key with
   borders (no rounded edges) and a centered **Fresh Start** screen (blocky
   `FRIDAY` wordmark + multi-line prompt box that starts at 3 lines and
   auto-grows up to 8; Enter submits, Shift+Enter adds a newline) and an
-  **Active Conversation** screen (diagnostics log, live response, metrics,
+  **Active Conversation** screen (compact startup digest, live response, metrics,
   composer). Fresh Start always starts a new chat and has no side panel;
   old chats remain under `/history`. No option buttons/panels or menus —
   everything is a slash command, with prefix autocomplete (`/he` → `/help`,
   Tab cycles/completes). On Active Conversation at >= 100 columns a side panel
   shows a live RAM chart plus device/service details; narrower screens hide
-  it. Text/layout adjust automatically to terminal width and height.
+  it. Text/layout adjust automatically to terminal width and height; long
+  `/capabilities`, `/deps` and `/brief` output wraps cleanly with hanging
+  indents while startup stays a short digest.
 - **Games vs AI**: `/games` lists 14 offline games (Tic-Tac-Toe, Connect Four,
   Reversi, Nim, Take 21, Rock Paper Scissors, Mastermind, Hangman, Wordle,
   Number Guess, Word Scramble, Dice Duel, Blackjack, Math Duel); start with

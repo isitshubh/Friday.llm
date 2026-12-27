@@ -37,6 +37,7 @@ from .modals import (
     format_capabilities_text,
     fresh_wordmark_text,
     highlighted_text,
+    wrap_rich_text,
 )
 from .ramchart import RamChart
 
@@ -546,9 +547,8 @@ class FridayApp(App):
     def _log_capabilities(self) -> None:
         t = Text()
         t.append(f"[{self._now()}] ", style="dim")
-        t.append("What FRIDAY can really do\n", style="bold #7dcfff")
         t.append_text(format_capabilities_text(getattr(self, "deps_report", None)))
-        self.chat_log.write(t)
+        self._write_log(t)
 
     def _log_welcome_diagnostics(self) -> None:
         if self._welcome_logged:
@@ -559,11 +559,32 @@ class FridayApp(App):
         self._startup_errors.clear()
         if self._local_started_note:
             self._log_system(self._local_started_note)
-        self._log_capabilities()
+        # Clean, compact startup digest: detailed lists stay available via
+        # /capabilities, /deps and /brief instead of flooding the screen.
+        t = Text()
+        t.append(f"[{self._now()}] ", style="dim")
+        t.append("FRIDAY ready", style="bold #7dcfff")
+        _pid, model = self.router.current()
+        if model:
+            t.append(f" · {model}", style="#9ca3af")
+        t.append("\n")
         if self.deps_report is not None:
-            self._log_deps_report()
+            report = self.deps_report
+            t.append("  Dependency Check: ", style="bold")
+            t.append(
+                f"Working ({len(report.working)}) · Not Working ({len(report.not_working)})",
+                style="#9ca3af",
+            )
+            t.append(" — /deps for details\n", style="dim")
         if self.brief is not None:
-            self._log_brief(self.brief)
+            t.append("  Daily Brief: ", style="bold #e0af68")
+            t.append(self.brief["summary"] + "\n", style="#c9d1d9")
+            for line in self.brief.get("details", []):
+                style = "italic" if line.endswith(":") else "dim"
+                t.append("    " + line + "\n", style=style)
+        t.append("  Commands: ", style="bold #7dcfff")
+        t.append("/help · /capabilities · /deps · /brief", style="#9ca3af")
+        self._write_log(t)
 
     def _refresh_metrics(self) -> None:
         if not self._widgets_ready or not hasattr(self, "runtime_metrics"):
@@ -728,6 +749,30 @@ class FridayApp(App):
     def _now(self) -> str:
         return datetime.now().strftime("%H:%M")
 
+    def _log_width(self) -> int:
+        """Character width of the chat log content area (fallback before layout).
+
+        The scrollable width excludes the vertical scrollbar, so pre-wrapped
+        lines are never re-wrapped by RichLog and hanging indents stay intact.
+        """
+        width = 0
+        try:
+            width = int(self.chat_log.scrollable_content_region.width)
+        except Exception:
+            width = 0
+        if width <= 0:
+            try:
+                width = max(0, int(self.chat_log.content_region.width) - 1)
+            except Exception:
+                width = 0
+        if width <= 0:
+            width = max(8, self._main_width() - 5)
+        return max(8, width)
+
+    def _write_log(self, t: Text) -> None:
+        """Write styled text wrapped cleanly to the chat log width."""
+        self.chat_log.write(wrap_rich_text(t, self._log_width()))
+
     def _log_user(self, text: str) -> None:
         t = Text()
         t.append(f"[{self._now()}] ", style="dim")
@@ -786,20 +831,18 @@ class FridayApp(App):
         t = Text()
         t.append(f"[{self._now()}] ", style="dim")
         t.append("Dependency Check\n", style="bold")
-        self.chat_log.write(t)
-        self.chat_log.write(deps_rich_text(report))
+        t.append_text(deps_rich_text(report))
+        self._write_log(t)
 
     def _log_brief(self, brief: dict) -> None:
         t = Text()
         t.append(f"[{self._now()}] ", style="dim")
         t.append("Daily Brief: ", style="bold #e0af68")
-        t.append(brief["summary"])
-        self.chat_log.write(t)
-        d = Text()
+        t.append(brief["summary"] + "\n")
         for line in brief["details"]:
             style = "italic" if line.endswith(":") else "dim"
-            d.append("  " + line + "\n", style=style)
-        self.chat_log.write(d)
+            t.append("  " + line + "\n", style=style)
+        self._write_log(t)
 
     def _load_history_to_log(self) -> None:
         rows = self.db.recent_messages(

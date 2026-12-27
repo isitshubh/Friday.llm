@@ -52,9 +52,10 @@ The TUI has two dark, command-driven screens:
   Fresh Start has no side scroll and uses the full width.
 - **Active Conversation** — shown once a message is sent or a chat is resumed:
   a slim `FRIDAY Termux assistant build` header, the scrollable chat log
-  (welcome diagnostics + Daily Brief on first entry), an inline live-response
-  area, runtime metrics (`Build · <model> · elapsed · tok/s`), the auto-growing
-  prompt composer, and the `Build · <model> Friday` footer.
+  (a compact startup digest + Daily Brief on first entry; full `/capabilities`,
+  `/deps` and `/brief` stay on demand so the screen stays clean), an inline
+  live-response area, runtime metrics (`Build · <model> · elapsed · tok/s`),
+  the auto-growing prompt composer, and the `Build · <model> Friday` footer.
 
 Everything is a slash command — there are no option panels, menus or action
 buttons in chat. The only buttons are the three Permission Queue choices when
@@ -88,7 +89,10 @@ panel). The layout toggles automatically when the terminal is resized.
 ### Slash commands
 
 `/help` lists every command and `/capabilities` states what really works on
-this device. All options are inline command output.
+this device in a compact list. All options are inline command output, and
+long output wraps cleanly to the terminal width with hanging indents. The
+detailed `/deps` Working / Not Working lists and `/brief` tasks are on demand
+rather than auto-dumped at startup.
 
 | Area | Commands |
 | --- | --- |

@@ -202,21 +202,29 @@ async def test_ui_wide_startup_command_only_layout_and_live_ram_chart(seeded, to
             assert "GB" in chart_text and ("█" in chart_text or "░" in chart_text)
         log = flat_log(app)
 
-        # Screen 2 diagnostics: numbered features + amber missing list + caveat + security note
-        assert "What FRIDAY can really do" in log
-        assert "1. Chat with memory" in log and "2. Live web" in log
-        assert "Games vs AI" in log and "/games" in log
-        assert "Not available on this device right now (reported in /deps)" in log
-        assert "Honest caveat:" in log and "Important security note" in log
-        # dependency check rendered as two explicit lists, before the Daily Brief
+        # Screen 2 clean startup digest: no wall of text; details stay on demand.
+        assert "FRIDAY ready" in log
+        assert "What FRIDAY can really do" not in log
         assert "Dependency Check" in log
         assert "Working (" in log and "Not Working (" in log
-        assert "✓ python" in log and "✗ llama-server" in log
         assert "Daily Brief:" in log
         assert log.find("Dependency Check") < log.find("Daily Brief:")
         assert "notes/robotics.md" in log and "charge the battery" in log
         assert app.deps_report is not None and app.deps_report.ok is True
         assert app.deps_report.find("llama-server").ok is False
+
+        # /capabilities shows the compact clean feature list inline.
+        await submit(app, pilot, "/capabilities")
+        await wait_for(lambda: "What FRIDAY can really do" in flat_log(app), pilot, msg="/capabilities")
+        cap = flat_log(app)
+        assert "1. Chat with memory" in cap and "2. Live web" in cap
+        assert "Games vs AI" in cap and "/games" in cap
+        assert "Not available on this device right now (reported in /deps)" in cap
+        assert "Honest caveat:" in cap and "Important security note" in cap
+        # /deps shows the detailed working/not-working lists inline.
+        await submit(app, pilot, "/deps")
+        await wait_for(lambda: "✓ python" in flat_log(app), pilot, msg="/deps details")
+        assert "✗ llama-server" in flat_log(app)
 
         # Screen 2 chrome: header + metrics + composer/footer with block cursor styling
         assert rendered(app.conversation_header) == "FRIDAY Termux assistant build +"
@@ -1340,7 +1348,7 @@ async def test_ui_games_commands_inline_play_move_resign_errors(seeded, tool_fre
 async def test_ui_hints_shortcuts_agents_commands_and_modal_styles(seeded, tool_free_path):
     from types import SimpleNamespace
 
-    from friday.ui.modals import format_capabilities_text, fresh_wordmark_text
+    from friday.ui.modals import format_capabilities_text, fresh_wordmark_text, wrap_rich_text
 
     # Wordmark fits every width and has a dim-to-bright two-tone gradient.
     for width in (120, 90, 80, 50, 40, 36, 30, 20):
@@ -1359,6 +1367,15 @@ async def test_ui_hints_shortcuts_agents_commands_and_modal_styles(seeded, tool_
     assert "Not available on this device right now (reported in /deps)" in caps.plain
     assert "Honest caveat:" in caps.plain and "Important security note" in caps.plain
     assert "tts" in caps.plain
+    assert caps.plain.count("What FRIDAY can really do") == 1
+    # Clean wrapping: never clips and preserves hanging indent for numbered items.
+    for width in (36, 50, 79):
+        wrapped = wrap_rich_text(caps, width)
+        lines = wrapped.plain.splitlines()
+        assert lines and all(len(line) <= width for line in lines)
+        idx = next(i for i, line in enumerate(lines) if "1. Chat with memory" in line)
+        assert lines[idx].startswith("   1. ")
+        assert lines[idx + 1].startswith("      ")
 
     app = make_app(seeded)
     async with app.run_test(size=(120, 36)) as pilot:
@@ -1426,7 +1443,8 @@ async def test_ui_existing_history_opens_fresh_new_chat_and_history_resumes(seed
         await wait_for(lambda: old_session in flat_log(app), pilot, msg="/history lists old")
         listed_log = flat_log(app)
         assert app._fresh is False and app.active_screen.display is True
-        assert "What FRIDAY can really do" in listed_log
+        assert "FRIDAY ready" in listed_log
+        assert "What FRIDAY can really do" not in listed_log
         assert "Dependency Check" in listed_log and "Daily Brief:" in listed_log
         assert app.side_panel.display is True
 
