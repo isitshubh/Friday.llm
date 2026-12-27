@@ -131,6 +131,9 @@ async def check_dependencies(paths: Paths, cfg: dict, router=None) -> DepReport:
         ("dir:llm.local/", paths.llm_local, False, True),
         ("dir:data.for.llm/", paths.data_for_llm, True, True),
         ("dir:workspace/", paths.workspace, True, True),
+        ("dir:bots/", paths.bots, True, True),
+        ("dir:bots/classic/", paths.bots_classic, True, True),
+        ("dir:bots/automation/", paths.bots_automation, True, True),
         ("dir:data/", paths.data_dir, True, True),
     ):
         exists = path.is_dir()

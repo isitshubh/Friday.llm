@@ -40,6 +40,10 @@ cp /path/to/model.gguf llm.local/
   `data/llama-server.log`, stops the server on exit; disable with
   `gguf.auto_start: false`). You can also run `friday-model` or directly
   `llama-server -m llm.local/<model>.gguf --host 127.0.0.1 --port 8080`.
+- Inside the TUI: `/models` lists `llm.local/*.gguf`, `/models <name>` picks a
+  model and restarts the server in-place (same chat), and `/restart` restarts
+  the local server process. No option panels/buttons — everything is a slash
+  command.
 - If `llama-server` reports `no backends are loaded`, keep `libggml-cpu-*.so`
   beside the `llama-server` binary (or set `LD_LIBRARY_PATH` to that folder);
   `GGML_BACKEND_PATH` expects a single `.so`, not a directory.
@@ -99,7 +103,35 @@ Keys are read from environment variables (set them in your shell profile):
 
 Each unset key appears as its own optional Not Working item. Any number of
 providers can be missing at once; swap to whichever one has a key with
-**Swap Model** or `/model <provider>`.
+`/model <provider>` (or `/model <provider> <model>`), or list them with
+`/model`.
+
+## 7. Live web, bots and workspace
+
+- **Live web** needs outbound HTTPS to `html.duckduckgo.com` and
+  `en.wikipedia.org` (fallback), plus any page you `/fetch`. No extra package.
+  Use `/web <query>` and `/fetch <url>`; `web.*` in `data/config.json` caps
+  results/timeouts/page size. Only public `http(s)` URLs are allowed.
+- **Bots** live in `bots/classic/` (on-demand) and `bots/automation/`
+  (scheduled). Create/run from chat: `/bots`, `/bot new classic helper :: ...`,
+  `/bot new automation ticker every 30 :: ...`, `/bot run ticker`,
+  `/bot schedule ticker 0`, `/bot delete ticker`. Automation bots run while the
+  TUI is open; schedule intervals are in minutes.
+- **Workspace control**: `workspace/` is FRIDAY's own full read/write/delete
+  directory. `/dir` shows its absolute path and contents; `/workspace <path>`
+  lists a subpath; `workspace_*` tools and `/shell` (after permission) work
+  there.
+- **UI layout**: clean dark theme (`friday-dark`), no option buttons/panels.
+  At terminals at least 100 columns wide a side panel shows a live RAM chart
+  plus device/service details; narrower screens hide it. Resize is automatic.
+
+## Startup dependency check
+
+`python -m friday --check` and every launch print explicit **Working** /
+**Not Working** lists with a reason and fix hint per item. Core items
+(Python, SQLite+FTS5, Textual, httpx, the project directories, local storage,
+DB) are required; voice, camera, local GGUF, cloud provider keys and image
+resizing are optional and never abort the app.
 
 ## Troubleshooting
 

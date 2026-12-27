@@ -148,6 +148,27 @@ def fit_messages(messages: list[dict], budget_chars: int, system_share: float = 
 
 
 TINY_MODEL_RE = re.compile(r"(?:^|[^0-9])(?:[0-9]+(?:\.[0-9]+)?m|0\.[1-5]b)(?:[^0-9]|$)", re.I)
+WEB_INTENT_RE = re.compile(
+    r"^(?:(?:search|look\s+up|find)(?:\s+(?:the|on))?\s*(?:web|internet|online)"
+    r"|web\s*search|google)"
+    r"\s*(?:for\s+)?[:\-]?\s*(.+)$",
+    re.I,
+)
+
+
+def extract_web_query(text: str) -> str:
+    """Return the query from an explicit 'search the web for ...' style request, else ''."""
+    cleaned = re.sub(
+        r"^(?:(?:hey|hi|ok|okay|please|can\s+you|could\s+you|would\s+you)\s+)+",
+        "",
+        (text or "").strip(),
+        flags=re.I,
+    )
+    match = WEB_INTENT_RE.match(cleaned)
+    if not match:
+        return ""
+    query = re.sub(r"\s+", " ", match.group(1)).strip(" :?-")
+    return query[:300]
 
 
 def use_compact_prompt(pid: str, model: str, caps: dict) -> bool:
@@ -171,6 +192,8 @@ def build_system_prompt(
     history_context: str = "",
     compact: bool = False,
     compact_tools: bool = False,
+    extra_system: str = "",
+    web_context: str = "",
 ) -> str:
     caps = cfg["caps"]
     now = datetime.now().strftime("%Y-%m-%d %H:%M")
@@ -180,6 +203,8 @@ def build_system_prompt(
             f"Time: {now}. Setup: {provider_info} · {persona_name}.",
             "Reply directly in 1-2 short natural sentences. Never mention tools, commands, or a knowledge base.",
         ]
+        if extra_system:
+            parts.append("Bot role: " + re.sub(r"\s+", " ", extra_system).strip()[:400])
         if compact_tools and tools_help:
             parts += [
                 'To use a tool, output ONLY one ```tool block: {"name": "TOOL_NAME", "arguments": {...}} — never write code or explain the tool.',
@@ -192,8 +217,19 @@ def build_system_prompt(
             parts.append("Past chat recall:\n" + history_context[:400])
         if knowledge_context:
             parts.append("Knowledge:\n" + knowledge_context[:400])
+        if web_context:
+            parts.append(
+                "Live web results (fetched just now; use them and keep URLs):\n"
+                + web_context[:1200]
+            )
         return "\n".join(parts)
 
+    if extra_system:
+        persona_prompt = (
+            persona_prompt.rstrip()
+            + "\n\n## Active bot instructions\n"
+            + extra_system.strip()
+        )
     parts = [
         persona_prompt,
         "",
@@ -205,6 +241,8 @@ def build_system_prompt(
         "- workspace/ is your sandbox: you may read, create, update and delete files there without approval (workspace_* tools).",
         "- data.for.llm/ is the indexed knowledge base. Cite files as [Source: data.for.llm/<path>] whenever you use them.",
         "- llm.local/ holds local GGUF models and mmproj projectors; data/ is managed by FRIDAY (SQLite DB, config, camera frames).",
+        "- bots/classic/ holds reusable prompt bots and bots/automation/ holds scheduled bots (manage with bot_* tools or /bot commands).",
+        "- web_search and web_fetch fetch live public internet data read-only (no approval needed); cite URLs as [Source: https://...].",
         f"- Caps: context_window={caps['context_window']} tokens, images<={caps['max_image_px']}px, tool output<={caps['max_output_chars']} chars.",
         "",
         "## Tool protocol",
@@ -233,6 +271,13 @@ def build_system_prompt(
             "",
             "## Retrieved knowledge (use it when relevant and keep the [Source: data.for.llm/<path>] citations)",
             knowledge_context,
+        ]
+    if web_context:
+        cap = max(800, int(caps.get("max_output_chars", 2000)))
+        parts += [
+            "",
+            "## Live web results (just fetched for this turn; use them and cite URLs as [Source: https://...])",
+            web_context[:cap],
         ]
     return "\n".join(parts)
 
@@ -276,6 +321,7 @@ class FridayAgent:
         on_step: Callable[[], None] | None = None,
         on_tool: Callable[[str, dict], None] | None = None,
         persist_user: bool = True,
+        extra_system: str = "",
     ) -> AgentResult:
         sid = self._sid()
         caps = self.cfg["caps"]
@@ -318,13 +364,38 @@ class FridayAgent:
             retrieval_query = "camera frame image description"
         compact = use_compact_prompt(pid, model, caps)
         allow_tools = (not compact) or bool(caps.get("compact_tools", False))
+        tool_events: list[dict] = []
+        collected_sources: list[str] = []
+        web_context = ""
+        if compact and not images:
+            # Tiny local models rarely emit tool blocks reliably: honor an explicit
+            # "search the web for ..." request deterministically and hand them the results.
+            web_query = extract_web_query(user_text)
+            if web_query:
+                args_seen = {"query": web_query, "limit": 5}
+                if on_tool is not None:
+                    on_tool("web_search", args_seen)
+                web_result = await self.tools.execute("web_search", args_seen)
+                tool_events.append(
+                    {
+                        "name": "web_search",
+                        "arguments": args_seen,
+                        "ok": web_result.ok,
+                        "preview": web_result.text[:200],
+                    }
+                )
+                for src in web_result.sources:
+                    if src not in collected_sources:
+                        collected_sources.append(src)
+                web_context = web_result.text if web_result.ok else f"Web search failed: {web_result.text}"
         if compact:
             # Skip heavyweight retrieval and long tool specs on tiny models.
             max_retrieval = 0
             knowledge_context, sources = "", []
             tools_help = (
                 "workspace_list, workspace_read, workspace_write, knowledge_search, "
-                "history_search, remember, python, run_shell, download, open_url"
+                "history_search, web_search, web_fetch, bot_list, bot_create, remember, "
+                "python, run_shell, download, open_url"
                 if allow_tools
                 else ""
             )
@@ -367,13 +438,16 @@ class FridayAgent:
             history_context=history_context,
             compact=compact,
             compact_tools=allow_tools,
+            extra_system=extra_system,
+            web_context=web_context,
         )
         raw: list[dict] = [{"role": "system", "content": system}] + history
 
         # 3. Tool loop.
         final_text = ""
-        collected_sources: list[str] = list(sources)
-        tool_events: list[dict] = []
+        for src in sources:
+            if src not in collected_sources:
+                collected_sources.append(src)
         max_steps = int(caps.get("max_tool_steps", 4)) if allow_tools else 0
         for step in range(max_steps + 1):
             if step > 0 and on_step is not None:
@@ -439,7 +513,7 @@ class FridayAgent:
         # 4. Cite retrieved/tool sources.
         citations = [s for s in collected_sources if s][:5]
         for src in citations:
-            marker = f"data.for.llm/{src}"
+            marker = src if str(src).startswith(("http://", "https://")) else f"data.for.llm/{src}"
             if f"[Source: {marker}]" not in final_text:
                 final_text += f"\n[Source: {marker}]"
 

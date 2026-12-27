@@ -158,7 +158,8 @@ async def test_runtime_set_session_updates_all_services(paths: Paths):
 async def test_default_config_has_home_and_theme():
     ui = DEFAULT_CONFIG["ui"]
     assert ui["show_home"] is True
-    assert ui["theme"] == "textual-dark"
+    assert ui["theme"] == "friday-dark"
+    assert ui["compact_width"] == 100
     assert DEFAULT_CONFIG["caps"]["compact_prompt"] == "auto"
 
 

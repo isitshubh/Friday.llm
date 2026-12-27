@@ -11,10 +11,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
+from .bots import BOT_TYPES, BotManager
 from .knowledge import KnowledgeBase, KnowledgeError, KnowledgeExistsError, slugify
 from .paths import Paths
 from .permissions import PermissionQueue, format_preview
 from .restricted_python import run_restricted_python
+from .web import WebClient, WebError
 
 # name -> one-line description shown to the model
 TOOL_SPECS: dict[str, str] = {
@@ -32,6 +34,13 @@ TOOL_SPECS: dict[str, str] = {
     "open_url": "open_url(url) — open an http(s) link in the system browser. ALWAYS requires approval.",
     "remember": "remember(content, kind=\"longterm\") — store a long-term memory/fact about the user or project.",
     "history_search": "history_search(query) — search past conversations across ALL chat sessions to recall what the user said before (read-only).",
+    "web_search": "web_search(query, limit=5) — live internet search (DuckDuckGo HTML, Wikipedia fallback) for current facts/news/weather/prices; returns titles, URLs and snippets.",
+    "web_fetch": "web_fetch(url) — fetch a public http(s) page and return its readable text (scripts/styles stripped, output capped).",
+    "bot_list": "bot_list(type=\"\") — list reusable bots in bots/classic/ and bots/automation/ (type optional).",
+    "bot_read": "bot_read(name) — show one bot definition (type, instructions, schedule, last/next run).",
+    "bot_create": "bot_create(type, name, instructions, task=\"\", schedule_minutes=60) — create a classic or automation bot in bots/<type>/<slug>.json.",
+    "bot_delete": "bot_delete(name) — delete a saved bot definition.",
+    "bot_schedule": "bot_schedule(name, minutes) — set an automation bot's interval in minutes (0 = manual).",
 }
 
 HIGH_RISK_PATTERNS = [
@@ -106,6 +115,8 @@ class ToolBox:
         queue: PermissionQueue,
         kb: KnowledgeBase,
         session_id: str | None = None,
+        web: WebClient | None = None,
+        bots: BotManager | None = None,
     ):
         self.paths = paths
         self.db = db
@@ -113,6 +124,8 @@ class ToolBox:
         self.queue = queue
         self.kb = kb
         self.session_id = session_id
+        self.web = web or WebClient(cfg)
+        self.bots = bots or BotManager(paths, cfg)
 
     # ------------------------------------------------------------------ helpers
     def names(self) -> list[str]:
@@ -537,3 +550,97 @@ class ToolBox:
             text = re.sub(r"\s+", " ", row["content"]).strip()[:260]
             lines.append(f"[{when} · {row['session_id']}] {who}: {text}")
         return ToolResult(True, f"History matches for '{query}':\n" + "\n".join(lines))
+
+    # -------------------------------------------------------------- live web
+    async def _tool_web_search(self, args: dict) -> ToolResult:
+        query = _s(args.get("query")).strip()
+        if not query:
+            return ToolResult(False, "query is required")
+        raw_limit = args.get("limit", self.cfg.get("web", {}).get("max_results", 5))
+        try:
+            limit = max(1, min(10, int(raw_limit or 5)))
+        except (TypeError, ValueError):
+            limit = 5
+        try:
+            results = await self.web.search(query, limit=limit)
+        except WebError as exc:
+            return ToolResult(False, f"Live web search: {exc}")
+        text = self.web.format_results(query, results)
+        return ToolResult(True, text, [r.url for r in results])
+
+    async def _tool_web_fetch(self, args: dict) -> ToolResult:
+        url = _s(args.get("url")).strip()
+        if not url:
+            return ToolResult(False, "url is required")
+        try:
+            page = await self.web.fetch(url)
+        except WebError as exc:
+            return ToolResult(False, f"Web fetch: {exc}")
+        header = f"{page.title}\n{page.url}" if page.title else page.url
+        return ToolResult(True, f"{header}\n\n{page.text}", [page.url])
+
+    # ------------------------------------------------------------------- bots
+    @staticmethod
+    def _bot_type(raw) -> str:
+        value = _s(raw).strip().lower()
+        if value and value not in BOT_TYPES:
+            raise ValueError(f"bot type must be one of: {', '.join(BOT_TYPES)}")
+        return value
+
+    async def _tool_bot_list(self, args: dict) -> ToolResult:
+        bot_type = self._bot_type(args.get("type", "")) or None
+        bots = self.bots.list(bot_type)
+        return ToolResult(True, self.bots.format_list(bots, bot_type))
+
+    async def _tool_bot_read(self, args: dict) -> ToolResult:
+        name = _s(args.get("name")).strip()
+        if not name:
+            return ToolResult(False, "name is required")
+        bot = self.bots.get(name)
+        if bot is None:
+            return ToolResult(False, f"Bot '{name}' was not found in bots/.")
+        return ToolResult(True, self.bots.format_bot(bot))
+
+    async def _tool_bot_create(self, args: dict) -> ToolResult:
+        bot_type = self._bot_type(args.get("type", "")) or "classic"
+        name = _s(args.get("name")).strip()
+        instructions = _s(args.get("instructions")).strip()
+        if not name or not instructions:
+            return ToolResult(False, "name and instructions are required")
+        raw_schedule = args.get("schedule_minutes")
+        minutes: int | None
+        if raw_schedule in (None, ""):
+            minutes = None
+        else:
+            try:
+                minutes = int(raw_schedule)
+            except (TypeError, ValueError):
+                return ToolResult(False, "schedule_minutes must be a whole number of minutes")
+        bot = self.bots.create(
+            bot_type,
+            name,
+            instructions,
+            task=_s(args.get("task")),
+            schedule_minutes=minutes,
+        )
+        return ToolResult(True, f"Created {bot.type} bot '{bot.name}' at bots/{bot.type}/{bot.name}.json.\n" + self.bots.format_bot(bot))
+
+    async def _tool_bot_delete(self, args: dict) -> ToolResult:
+        name = _s(args.get("name")).strip()
+        if not name:
+            return ToolResult(False, "name is required")
+        bot_type = self._bot_type(args.get("type", "")) or None
+        ok, message = self.bots.delete(name, bot_type)
+        return ToolResult(ok, message)
+
+    async def _tool_bot_schedule(self, args: dict) -> ToolResult:
+        name = _s(args.get("name")).strip()
+        if not name:
+            return ToolResult(False, "name is required")
+        try:
+            minutes = int(args.get("minutes"))
+        except (TypeError, ValueError):
+            return ToolResult(False, "minutes must be a whole number (0 = manual)")
+        bot = self.bots.schedule(name, minutes)
+        state = f"every {bot.schedule_minutes} min (next {bot.next_run_at})" if bot.schedule_minutes else "manual (not scheduled)"
+        return ToolResult(True, f"Automation bot '{bot.name}' schedule: {state}.")

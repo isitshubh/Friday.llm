@@ -74,6 +74,11 @@ def _compose(messages: list[dict], text: str, has_image: bool, persona: str = "F
         if not m:
             return "Tell me which URL to download, for example: download https://example.com/file.txt"
         return "Downloading needs approval.\n" + _tool_block("download", {"url": m.group(0)})
+    if "list bots" in low or "show bots" in low:
+        return "Checking the bots folder.\n" + _tool_block("bot_list", {"type": ""})
+    if low.startswith("web search") or "search the web" in low or "search web" in low or "look up online" in low:
+        query = re.sub(r"(?i)^.*?(?:web search|search the web|search web|look up online)[:\s]*", "", text).strip(" :")
+        return "Searching the live web.\n" + _tool_block("web_search", {"query": query or text, "limit": 5})
     if low.strip().startswith("remember ") or "remember that" in low:
         content = re.sub(r"(?i)^.*?remember( that)?[:,]?\s*", "", text).strip()
         return "Saving that to long-term memory.\n" + _tool_block("remember", {"content": content or text})
@@ -81,7 +86,7 @@ def _compose(messages: list[dict], text: str, has_image: bool, persona: str = "F
         f"[mock-1 · {persona}] I'm the offline FRIDAY demo model, so I can't reason for real yet, "
         f"but I received: \"{text[:280]}\".\n\nTry: \"list workspace\", \"run shell: ls -la\", "
         "\"search knowledge robotics\", \"save knowledge: ...\", or capture a camera frame. "
-        "Use Swap Model to switch to a real provider."
+        "Use /help for commands, /web <query> for live search, or /model to switch provider."
     )
 
 

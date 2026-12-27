@@ -505,6 +505,8 @@ async def test_unknown_tool_and_error_handling(make_tools):
         "workspace_list", "workspace_read", "workspace_write", "workspace_delete",
         "knowledge_search", "knowledge_save", "file_write", "file_delete", "run_shell",
         "python", "download", "open_url", "remember", "history_search",
+        "web_search", "web_fetch", "bot_list", "bot_read", "bot_create", "bot_delete",
+        "bot_schedule",
     }
     assert "run_shell(command)" in tools.help_text()
 

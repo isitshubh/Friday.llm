@@ -102,6 +102,19 @@ class DeviceInfo:
         return f"{self.ram_avail_mb / 1024:.1f} / {self.ram_total_mb / 1024:.1f} GB free"
 
     @property
+    def ram_used_mb(self) -> float | None:
+        if self.ram_total_mb is None or self.ram_avail_mb is None:
+            return None
+        return max(0.0, self.ram_total_mb - self.ram_avail_mb)
+
+    @property
+    def ram_used_percent(self) -> float | None:
+        used = self.ram_used_mb
+        if used is None or not self.ram_total_mb:
+            return None
+        return max(0.0, min(100.0, used / self.ram_total_mb * 100.0))
+
+    @property
     def storage_line(self) -> str:
         if self.storage_total_gb is None or self.storage_free_gb is None:
             return "unavailable"
@@ -154,4 +167,13 @@ class Telemetry:
     def refresh(self) -> DeviceInfo:
         self.info = read_device_info(self.paths)
         self.low_ram_active = apply_low_ram(self.cfg, self.info.ram_total_mb)
+        return self.info
+
+    def refresh_ram(self) -> DeviceInfo:
+        """Lightweight live-RAM sample for the side panel chart (no low-RAM re-apply)."""
+        total, avail = read_meminfo_mb()
+        if total is not None:
+            self.info.ram_total_mb = total
+        if avail is not None:
+            self.info.ram_avail_mb = avail
         return self.info

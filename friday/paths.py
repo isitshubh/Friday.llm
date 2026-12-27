@@ -3,7 +3,8 @@
 Project root contains:
     llm.local/      local GGUF model weights + mmproj projectors
     data.for.llm/   knowledge base (readable; writes create new files freely)
-    workspace/      full sandbox for FRIDAY
+    workspace/      full sandbox for FRIDAY (full read/write control)
+    bots/           AI-created reusable bots: classic/ and automation/
     data/           SQLite database, runtime config and camera frames
 """
 from __future__ import annotations
@@ -47,6 +48,18 @@ class Paths:
         return self.root / "workspace"
 
     @property
+    def bots(self) -> Path:
+        return self.root / "bots"
+
+    @property
+    def bots_classic(self) -> Path:
+        return self.bots / "classic"
+
+    @property
+    def bots_automation(self) -> Path:
+        return self.bots / "automation"
+
+    @property
     def data_dir(self) -> Path:
         return self.root / "data"
 
@@ -73,6 +86,9 @@ class Paths:
             self.data_for_llm,
             self.generated_dir,
             self.workspace,
+            self.bots,
+            self.bots_classic,
+            self.bots_automation,
             self.data_dir,
             self.camera_dir,
         ):

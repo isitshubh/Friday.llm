@@ -16,11 +16,13 @@ friday/                 package
   paths.py config.py db.py knowledge.py permissions.py tools.py
   llm.py mock_provider.py agent.py personas.py types.py gguf.py
   restricted_python.py restricted_runner.py telemetry.py deps.py
-  voice.py vision.py brief.py runtime.py __main__.py
-  ui/app.py ui/modals.py ui/app.tcss
+  voice.py vision.py brief.py runtime.py web.py bots.py __main__.py
+  ui/app.py ui/modals.py ui/ramchart.py ui/app.tcss
 llm.local/              local GGUF models + mmproj
 data.for.llm/           indexed knowledge (generated/ for AI-created notes)
 workspace/              sandbox with full RW access
+bots/classic/           on-demand classic bot JSON definitions
+bots/automation/        scheduled automation bot JSON definitions
 data/                   runtime state: friday.sqlite, config.json, camera/
 docs/env-termux.md      Termux-specific system deps
 docs/env-linux-mint.md  Linux Mint/Debian system deps
@@ -53,8 +55,26 @@ Never commit model files, API keys, or the SQLite database.
   CLI commands. `Always Allow for Session` keys on `(action, target)`.
 - **Tools** (`tools.py`): `ToolBox.execute(name, args)` dispatches
   workspace_*, knowledge_search/save, history_search, file_write/delete,
-  run_shell, python, download, open_url, remember. Sensitive actions request
-  permission first. Outputs are truncated to `caps.max_output_chars`.
+  run_shell, python, download, open_url, remember, web_search, web_fetch,
+  bot_create/list/read/schedule/delete. Sensitive actions request permission
+  first. Outputs are truncated to `caps.max_output_chars`. `WebClient` and
+  `BotManager` are injected from Runtime.
+- **Web** (`web.py`): `WebClient.search` POSTs to DuckDuckGo HTML
+  (`https://html.duckduckgo.com/html/`, browser UA) and parses
+  `result__a`/`result__snippet`, falling back to the Wikipedia API; empty
+  results/HTTP errors raise `WebError` with status detail. `WebClient.fetch`
+  accepts public `http(s)` URLs only (blocks loopback, private/link-local IPs,
+  `.local`, credentials, non-http schemes), strips scripts/styles/noscript,
+  returns title + capped text (`web.max_page_chars`, default 4000).
+  `WebClient`/`http` clients accept injectable `httpx.MockTransport`.
+- **Bots** (`bots.py`): `BotManager` stores one validated JSON file per bot
+  under `bots/<classic|automation>/<slug>.json` (`slugify_bot_name` guarantees
+  the file stays inside the folder; malformed files are ignored). `classic`
+  bots hold `instructions`/`title`, run on demand. `automation` bots hold
+  `schedule_minutes` (1..`MAX_SCHEDULE_MINUTES`, 0 = manual),
+  `next_run_at`, `last_run_at`; `due()` returns automation bots whose
+  `next_run_at` has passed, and `mark_ran()` sets `last_run_at` and advances
+  `next_run_at`. `bot_schedule` rejects classic bots.
 - **Router** (`llm.py`): OpenAI-compatible providers (OpenAI, Qwen, Groq,
   Grok, DeepSeek, llama-server) and Anthropic (`/messages`, SSE
   `text_delta`). `mock` delegates to `mock_provider.mock_stream`. Missing API
@@ -71,36 +91,58 @@ Never commit model files, API keys, or the SQLite database.
   retrieval and disables the tool protocol unless `caps.compact_tools` is
   true (tiny models confabulate tool results). On a GGUF ConnectError the
   agent calls its `ensure_local` hook (Runtime.ensure_local_model) once and
-  retries the request.
+  retries the request. `build_system_prompt` injects `extra_system` (bot
+  instructions) and `web_context` (live results). In compact mode an explicit
+  "search the web for ..." request deterministically runs `web_search` once
+  and injects the results so tiny models don't need to emit tool blocks.
+  Web result URLs are added to citations as `[Source: https://...]`.
   Tool protocol: model emits `{"name": ..., "arguments": {...}}`; app runs it
   and sends back the user message `TOOL RESULT [name] ok=...:\n...`.
-- **Runtime** (`runtime.py`): wires all services; `Telemetry` refreshes device
-  info and applies low-RAM caps to the live config. `ensure_local_model()`
-  auto-starts `llama-server` for the active GGUF provider when the endpoint is
-  down (`gguf.auto_start`, `gguf.threads`), waits for `/health` HTTP 200,
-  logs to `data/llama-server.log`, and `aclose()` stops the server it owns.
-  TUI startup, `--ask` and `--check` call it; headless commands stop the
-  spawned server when done.
+- **Runtime** (`runtime.py`): wires all services (including `WebClient` and
+  `BotManager`); `Telemetry` refreshes device info and applies low-RAM caps to
+  the live config. `ensure_local_model()` auto-starts `llama-server` for the
+  active GGUF provider when the endpoint is down (`gguf.auto_start`,
+  `gguf.threads`), waits for `/health` HTTP 200, logs to
+  `data/llama-server.log`, and `aclose()` stops the server it owns.
+  `restart_local_model()` stops the owned server (or matching external
+  `llama-server` processes on the configured port via `/proc`), waits for the
+  port to free, respawns the active GGUF, waits for health, and returns an
+  actionable `(ok, message)`. TUI startup, model switches, `/restart`, `--ask`
+  and `--check` use these hooks; headless commands stop the spawned server
+  when done.
 - **Deps** (`deps.py`): `check_dependencies` returns a `DepReport` with
   explicit `working` / `not_working` items, each with detail + fix hint.
   Required items are core only; everything else is optional.
-- **UI** (`ui/app.py`, `ui/modals.py`, `ui/app.tcss`): first launch (controlled
-  by `ui.show_home`, default `True`) shows `HomeScreen` with a big colored
-  FRIDAY logo and `New Chat`, `History`, `Settings`, `Exit`; `Settings` has
-  `LLM (LLM Settings)`, `Default Model (LLM, API Model)` and `Theme` (persisted
-  in `ui.theme`). `HistoryScreen` resumes saved sessions;
-  `Runtime.set_session` hot-swaps the active session across all services.
-  Startup order = history → knowledge rescan → deps
-  check → log Working/Not Working → Daily Brief → refresh status/device →
-  focus prompt. `startup_done` becomes True for tests. Layout auto-selects
-  wide (>= `ui.compact_width`, default 100 cols) vs compact (2 columns below
-  66, 3 columns at 66–99); the action grid uses 4 columns at 100–115, 6 at
-  116–189 and 11 at 190+. Ctrl+Q quits, Ctrl+L clears the view. Permission
-  pending disables the prompt, shows the preview panel, focuses the
-  permission buttons; compact hides the empty panel. Modals add the compact
-  dialog class on narrow screens.
+- **Telemetry** (`telemetry.py`): `Telemetry.refresh()` refreshes full device
+  info and applies low-RAM caps; `Telemetry.refresh_ram()` is a lightweight
+  `/proc/meminfo` sample (`ram_used_mb`, `ram_used_percent`) used by the side
+  panel RAM chart without re-applying caps.
+- **UI** (`ui/app.py`, `ui/modals.py`, `ui/ramchart.py`, `ui/app.tcss`):
+  command-only, clean dark TUI using the custom `friday-dark` theme
+  (`ui.theme`). There are no option panels, modals or action buttons; all
+  options are slash commands with inline output in `chat_log`. `ui.show_home`
+  shows the logo banner only. The only buttons are the three Permission Queue
+  choices (`#perm-once`, `#perm-session`, `#perm-deny`), focused on pending
+  requests with Up/Down/Left/Right + Enter; the prompt is disabled until the
+  request resolves. Startup order = history → knowledge rescan → deps check →
+  log Working/Not Working → Daily Brief → refresh status/device → focus
+  prompt; `startup_done` becomes True for tests. At >= `ui.compact_width`
+  (default 100) a side panel (`#side-panel`) shows the live `RamChart` above
+  device/service details (`#device-details`); narrower layouts add `compact`
+  to the body and hide the side panel/hints. Resizing toggles the layout
+  automatically. Slash commands cover `/new`, `/models` (list/switch local
+  GGUF + restart server), `/model`, `/restart`, `/persona`, `/settings`,
+  `/set`, `/theme`, `/history`, `/dir`/`/workspace`, `/shell`, `/python`,
+  `/search`, `/remember`, `/open`, `/download`, `/web`, `/fetch`, `/bots`,
+  `/bot ...`, `/brief`, `/scan`, `/deps`, `/stats`, voice commands (`/mute`, `/unmute`, `/speak`, `/listen`, `/cam`), `/capabilities`,
+  `/home`, `/help`, `/quit`; `/bot run` executes a bot turn with its
+  instructions as `extra_system`, and due automation bots run from a
+  throttled tick (`bots.auto_check_seconds`) while idle. Ctrl+Q quits, Ctrl+L
+  clears the view only.
 - **Runtime first launch** writes pristine `DEFAULT_CONFIG` to
-  `data/config.json` (before env/overrides) and creates `data/friday.sqlite`.
+  `data/config.json` (before env/overrides), creates `data/friday.sqlite`,
+  and `Paths.ensure_dirs()` creates the required directories including
+  `bots/classic/` and `bots/automation/`.
 
 ## Conventions
 
@@ -131,5 +173,8 @@ Cover: db + FTS search, knowledge rescan/save/delete/citations, permission
 approve/deny/session + audit rows, restricted python (allowlist, workspace
 escape, timeout/step limit), router request shapes for OpenAI/Anthropic/GGUF
 plus SSE streaming, mock agent loop with a tool approval round trip, daily
-brief and deps report, and the TUI in both wide (120x36) and compact
-(50x24) sizes including permission buttons and modal hot-swaps.
+brief and deps report, web search/fetch parsing + fallback + URL safety,
+bot CRUD/scheduling/tools/due runs, local model auto-start/switch/restart,
+RAM telemetry/chart, and the TUI command-only layout in wide (120x36), compact
+(50x24/40x24) and resized terminals including permission buttons/keys and
+inline command outputs/settings hot-swaps.

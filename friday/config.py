@@ -161,11 +161,21 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "max_code_chars": 20000,
     },
     "brief": {"memory_hours": 24, "memory_limit": 5},
+    "web": {
+        "enabled": True,
+        "timeout": 10.0,
+        "max_results": 5,
+        "max_page_chars": 4000,
+    },
+    "bots": {
+        "auto_check_seconds": 15.0,
+        "max_output_chars": 2000,
+    },
     "ui": {
-        "compact_width": 100,
+        "compact_width": 100,  # wide layout (side panel + live RAM chart) at >= this width
         "log_max_lines": 500,
-        "show_home": True,  # show the FRIDAY logo + start menu on launch
-        "theme": "textual-dark",
+        "show_home": True,  # show the colored FRIDAY logo banner on launch (no menu/buttons)
+        "theme": "friday-dark",
     },
 }
 

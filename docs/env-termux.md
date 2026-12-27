@@ -37,6 +37,10 @@ cp ~/storage/downloads/model-q4_k_m.gguf llm.local/
   `gguf.auto_start: false`). Manual fallback: `friday-model` (uses
   `scripts/start-local-model.sh` and `data/config.json`), or directly
   `llama-server -m llm.local/<model>.gguf -c 2048 --threads 2 --host 127.0.0.1 --port 8080`.
+- In the TUI, `/models` lists `llm.local/*.gguf`, `/models <name>` hot-swaps
+  the local model (restarting the server) without losing the chat, and
+  `/restart` restarts the server. A model switch/restart of a large `.gguf`
+  takes a few seconds on a phone.
 - Keep `libggml-cpu-*.so` beside `llama-server`; if you get
   `no backends are loaded`, run it with `LD_LIBRARY_PATH=<folder-with-libggml>`,
   not `GGML_BACKEND_PATH=<dir>` (that variable wants a single `.so` file).
@@ -95,9 +99,29 @@ echo 'export OPENAI_API_KEY=sk-...' >> ~/.profile
 ```
 
 Unset keys are optional Not Working items; swap to any configured provider
-with **Swap Model** or `/model <provider>`.
+with `/model <provider>` or `/model <provider> <model>`, and list them with
+`/model`.
 
-## 6. Termux quirks
+## 6. Live web, bots, workspace and UI
+
+- **Live web** needs outbound HTTPS to `html.duckduckgo.com` and
+  `en.wikipedia.org` (fallback). Use `/web <query>` to search current data and
+  `/fetch <url>` to read a public page; no extra package is needed. Only
+  public `http(s)` URLs are fetched.
+- **Bots** are JSON files in `bots/classic/` (on-demand) and
+  `bots/automation/` (scheduled). Manage them from the TUI with `/bots`,
+  `/bot new classic <name> :: <instructions>`,
+  `/bot new automation <name> every <minutes> :: <instructions>`,
+  `/bot run`, `/bot schedule <name> <minutes>`, `/bot delete`.
+- **Workspace**: `workspace/` is FRIDAY's own read/write/delete directory.
+  `/dir` prints its absolute path and listings; `/workspace <path>` lists a
+  subpath. Shell commands and downloads ask for permission first.
+- **UI**: clean dark command-only TUI — no option buttons or menus, every
+  option is a `/command`. At >= 100 columns a side panel shows a live RAM
+  usage chart box plus device/service details; below that the side panel is
+  hidden automatically.
+
+## 7. Termux quirks
 
 - `llama-server` and voice tools need `termux-wake-lock` for long sessions.
 - Android may restrict background subprocesses; keep Termux in the foreground
