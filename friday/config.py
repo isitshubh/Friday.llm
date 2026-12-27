@@ -29,6 +29,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "server_bin": "llama-server",
         "host": "127.0.0.1",
         "port": 8080,
+        "threads": 2,
+        "auto_start": True,  # launch llama-server automatically when the endpoint is down
         "gpu_layers": 0,
         "mmproj": "auto",  # "auto" | "none" | filename inside llm.local/
         "extra_args": [],

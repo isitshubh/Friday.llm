@@ -209,6 +209,13 @@ class FridayApp(App):
             self.kb.rescan()  # auto-index new/modified files before the brief
         except Exception as exc:  # never abort startup on a knowledge problem
             self._log_error(f"Knowledge scan failed: {type(exc).__name__}: {exc}")
+        # Auto-start the local GGUF server if the active provider needs it and it is down.
+        if await self.runtime.ensure_local_model():
+            self._log_system(
+                f"Local GGUF server started automatically on port {self.cfg.get('gguf', {}).get('port', 8080)}."
+            )
+        elif self.runtime._llama_error:
+            self._log_error(self.runtime._llama_error)
         self.deps_report = await check_dependencies(self.paths, self.cfg, self.router)
         self._log_deps_report()
         self.brief = build_daily_brief(self.db, self.paths, self.cfg, mark_seen=True)

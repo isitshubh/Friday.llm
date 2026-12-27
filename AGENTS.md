@@ -72,7 +72,12 @@ Never commit model files, API keys, or the SQLite database.
   Tool protocol: model emits `{"name": ..., "arguments": {...}}`; app runs it
   and sends back the user message `TOOL RESULT [name] ok=...:\n...`.
 - **Runtime** (`runtime.py`): wires all services; `Telemetry` refreshes device
-  info and applies low-RAM caps to the live config.
+  info and applies low-RAM caps to the live config. `ensure_local_model()`
+  auto-starts `llama-server` for the active GGUF provider when the endpoint is
+  down (`gguf.auto_start`, `gguf.threads`), waits for `/health` HTTP 200,
+  logs to `data/llama-server.log`, and `aclose()` stops the server it owns.
+  TUI startup, `--ask` and `--check` call it; headless commands stop the
+  spawned server when done.
 - **Deps** (`deps.py`): `check_dependencies` returns a `DepReport` with
   explicit `working` / `not_working` items, each with detail + fix hint.
   Required items are core only; everything else is optional.

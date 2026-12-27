@@ -93,8 +93,11 @@ request is pending, Up/Down cycles the three choices and Enter confirms.
   automatically uses a compact system prompt so they stay coherent; override
   with `caps.compact_prompt` (`"auto"`, `true`, `false`). Vision needs a
   companion `mmproj-*.gguf` in `llm.local/` and `--mmproj` on the server
-  command. Start the server with `friday-model` (or
-  `scripts/start-local-model.sh [model.gguf]`), then launch `friday`.
+  command. FRIDAY auto-starts `llama-server` on launch when the active
+  provider is GGUF and the endpoint is down (waits until the model is ready,
+  logs to `data/llama-server.log`, and stops the server it started on exit).
+  Set `gguf.auto_start: false` to manage the server yourself, or run
+  `friday-model` (`scripts/start-local-model.sh [model.gguf]`) manually.
 - **Cloud**: OpenAI, Claude (Anthropic), Qwen (DashScope), Groq, Grok (xAI),
   DeepSeek. Keys come from environment variables, e.g. `OPENAI_API_KEY`.
 - **Mock**: set `FRIDAY_MOCK=1` (or `provider:mock` enabled) for an offline

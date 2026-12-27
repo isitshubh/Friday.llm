@@ -25,7 +25,10 @@ async def _cmd_check() -> int:
 
     rt = Runtime(auto_deny=True)
     try:
+        await rt.ensure_local_model(wait_seconds=15)
         report = await check_dependencies(rt.paths, rt.cfg, rt.router)
+        if rt._llama_error:
+            print(f"Note: {rt._llama_error}")
         print(format_report_text(report))
         print(f"\nStatus: {report.chip()} — required failures: {len(report.required_failures)}, "
               f"optional not working: {len(report.optional_failures)}")
@@ -66,6 +69,9 @@ async def _cmd_ask(prompt: str) -> int:
 
     rt = Runtime(auto_deny=True)
     rt.rescan()
+    await rt.ensure_local_model()
+    if rt._llama_error:
+        sys.stderr.write(f"[friday] {rt._llama_error}\n")
     wrote_any = False
 
     def on_token(delta: str, _full: str) -> None:

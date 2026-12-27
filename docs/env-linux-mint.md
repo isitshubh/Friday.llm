@@ -36,9 +36,10 @@ mkdir -p llm.local
 cp /path/to/model.gguf llm.local/
 ```
 
-- Serve on `127.0.0.1:8080`: `friday-model` (runs
-  `scripts/start-local-model.sh` using the model in `data/config.json`), or
-  directly `llama-server -m llm.local/<model>.gguf --host 127.0.0.1 --port 8080`.
+- FRIDAY auto-starts `llama-server` on launch (waits for `/health`; log in
+  `data/llama-server.log`, stops the server on exit; disable with
+  `gguf.auto_start: false`). You can also run `friday-model` or directly
+  `llama-server -m llm.local/<model>.gguf --host 127.0.0.1 --port 8080`.
 - If `llama-server` reports `no backends are loaded`, keep `libggml-cpu-*.so`
   beside the `llama-server` binary (or set `LD_LIBRARY_PATH` to that folder);
   `GGML_BACKEND_PATH` expects a single `.so`, not a directory.
