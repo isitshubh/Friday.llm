@@ -1,23 +1,15 @@
-/* FRIDAY — clean dark, command-driven TUI (no option buttons / settings panels). */
+/* FRIDAY — near-black command-driven TUI: Fresh Start + Active Conversation. */
 
 Screen {
-    background: $background;
-    color: $text;
+    background: #0f1117;
+    color: #c9d1d9;
 }
 
 #root {
     layout: vertical;
     height: 1fr;
     width: 1fr;
-    background: $background;
-}
-
-/* ------------------------------------------------------------------ status bar */
-#status-bar {
-    height: 1;
-    padding: 0 1;
-    background: $surface;
-    color: $text;
+    background: #0f1117;
 }
 
 /* --------------------------------------------------------------------- body */
@@ -25,18 +17,137 @@ Screen {
     height: 1fr;
     width: 1fr;
     layout: horizontal;
+    background: #0f1117;
 }
 
-#session-panel {
+#main-column {
     height: 1fr;
     width: 1fr;
-    background: $background;
+    background: #0f1117;
+}
+
+/* --------------------------------------------------------- screen 1: fresh */
+#fresh-screen {
+    height: 1fr;
+    width: 1fr;
+    layout: vertical;
+    align: center middle;
+    padding: 0 1;
+    background: #0f1117;
+}
+
+#fresh-center {
+    height: auto;
+    width: 1fr;
+    max-width: 92;
+    layout: vertical;
+    background: #0f1117;
+}
+
+#fresh-logo {
+    height: auto;
+    width: 1fr;
+    margin: 0 0 1 0;
+    padding: 0;
+    background: #0f1117;
+    color: #c9d1d9;
+    content-align: center middle;
+}
+
+#fresh-composer {
+    height: auto;
+    width: 1fr;
+    layout: vertical;
+    background: #13161f;
+    border: round #2a3140;
+    border-left: thick #7dcfff;
+    padding: 0 1;
+}
+
+#fresh-prompt {
+    width: 1fr;
+    height: 1;
+    border: none;
+    padding: 0 1;
+    background: #13161f;
+    color: #f8fafc;
+}
+
+#fresh-prompt:focus {
+    background: #13161f;
+    border: none;
+}
+
+#fresh-prompt > .input--cursor {
+    background: #f8fafc;
+    color: #0f1117;
+    text-style: bold;
+}
+
+#fresh-prompt > .input--placeholder {
+    color: #6b7280;
+}
+
+#fresh-meta {
+    height: 1;
+    width: 1fr;
+    padding: 0 1;
+    background: #13161f;
+    color: #9ca3af;
+}
+
+#fresh-status {
+    height: auto;
+    width: 1fr;
+    margin-top: 1;
+    padding: 0;
+    background: #0f1117;
+}
+
+#fresh-path {
+    width: 1fr;
+    height: 1;
+    color: #6b7280;
+    content-align: left middle;
+}
+
+#fresh-hints {
+    width: auto;
+    height: 1;
+    color: #9ca3af;
+    content-align: right middle;
+}
+
+#fresh-suggestions {
+    height: auto;
+    max-height: 10;
+    width: 1fr;
+    margin-top: 1;
+    padding: 0 1;
+    background: #11141c;
+    color: #c9d1d9;
+}
+
+/* ------------------------------------------------------- screen 2: active */
+#active-screen {
+    height: 1fr;
+    width: 1fr;
+    layout: vertical;
+    background: #0f1117;
+}
+
+#conversation-header {
+    height: 1;
+    width: 1fr;
+    padding: 0 1;
+    background: #13161f;
+    color: #f8fafc;
 }
 
 #chat-log {
     height: 1fr;
     width: 1fr;
-    background: $background;
+    background: #0f1117;
     padding: 0 1;
     scrollbar-size-vertical: 1;
 }
@@ -45,17 +156,78 @@ Screen {
     height: auto;
     max-height: 7;
     padding: 0 1;
-    background: $surface;
-    color: $text;
-    border-top: solid $panel;
+    background: #13161f;
+    color: #c9d1d9;
+    border-top: solid #1f2430;
+}
+
+#cmd-suggestions {
+    height: auto;
+    max-height: 10;
+    width: 1fr;
+    padding: 0 1;
+    background: #11141c;
+    color: #c9d1d9;
+    border-top: solid #1f2430;
+}
+
+#runtime-metrics {
+    height: 1;
+    width: 1fr;
+    padding: 0 1;
+    background: #0f1117;
+    color: #9ca3af;
+    content-align: left middle;
+}
+
+#composer {
+    height: auto;
+    width: 1fr;
+    margin: 0 1;
+    background: #13161f;
+    border: round #2a3140;
+    border-left: thick #7dcfff;
+    padding: 0 1;
+}
+
+#prompt {
+    width: 1fr;
+    height: 1;
+    border: none;
+    padding: 0 1;
+    background: #13161f;
+    color: #f8fafc;
+}
+
+#prompt:focus {
+    background: #13161f;
+    border: none;
+}
+
+#prompt > .input--cursor {
+    background: #f8fafc;
+    color: #0f1117;
+    text-style: bold;
+}
+
+#prompt > .input--placeholder {
+    color: #6b7280;
+}
+
+#composer-footer {
+    height: 1;
+    width: 1fr;
+    padding: 0 1;
+    background: #13161f;
+    color: #9ca3af;
 }
 
 /* --------------------------------------------------------------- side panel */
 #side-panel {
     width: 36;
     height: 1fr;
-    background: $surface;
-    border-left: solid $panel;
+    background: #13161f;
+    border-left: solid #1f2430;
     padding: 0 1;
 }
 
@@ -64,16 +236,16 @@ Screen {
     width: 1fr;
     margin: 1 0 0 0;
     padding: 0 1;
-    background: $panel;
-    border: round $primary;
-    color: $text;
+    background: #181c27;
+    border: round #7aa2f7;
+    color: #c9d1d9;
 }
 
 #device-scroll {
     height: 1fr;
     width: 1fr;
     margin-top: 1;
-    background: $surface;
+    background: #13161f;
     scrollbar-size-vertical: 1;
 }
 
@@ -81,23 +253,23 @@ Screen {
     height: auto;
     width: 1fr;
     padding: 0 0 1 0;
-    color: $text;
+    color: #c9d1d9;
 }
 
 /* ----------------------------------------------------------- permission queue */
 #permission-panel {
     height: auto;
     width: 1fr;
-    background: $surface;
-    border-top: solid $warning;
+    background: #13161f;
+    border-top: solid #e0af68;
     padding: 0 1;
 }
 
 #permission-preview {
     height: auto;
     width: 1fr;
-    color: $text;
-    padding: 0 0;
+    color: #c9d1d9;
+    padding: 0;
 }
 
 #permission-buttons {
@@ -115,17 +287,17 @@ Screen {
 }
 
 #perm-once {
-    background: $success;
+    background: #9ece6a;
     color: #0f1117;
 }
 
 #perm-session {
-    background: $primary;
+    background: #7aa2f7;
     color: #0f1117;
 }
 
 #perm-deny {
-    background: $error;
+    background: #f7768e;
     color: #0f1117;
 }
 
@@ -134,48 +306,12 @@ Screen {
 }
 
 #permission-buttons Button:disabled {
-    background: $panel;
-    color: $text-muted;
+    background: #181c27;
+    color: #6b7280;
     text-style: dim;
 }
 
 #permission-buttons.narrow Button {
     padding: 0;
     margin: 0;
-}
-
-/* ------------------------------------------------------------------- prompt */
-#prompt-bar {
-    height: 1;
-    width: 1fr;
-    padding: 0 1;
-    background: $surface;
-}
-
-#prompt-glyph {
-    width: 2;
-    height: 1;
-    color: $primary;
-    background: $surface;
-    content-align: left middle;
-}
-
-#prompt {
-    width: 1fr;
-    height: 1;
-    border: none;
-    padding: 0 1;
-    background: $surface;
-    color: $text;
-}
-
-#prompt:focus {
-    background: $boost;
-}
-
-#hints {
-    height: 1;
-    padding: 0 1;
-    color: $text-muted;
-    background: $surface;
 }

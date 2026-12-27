@@ -116,10 +116,15 @@ with `/model <provider>` or `/model <provider> <model>`, and list them with
 - **Workspace**: `workspace/` is FRIDAY's own read/write/delete directory.
   `/dir` prints its absolute path and listings; `/workspace <path>` lists a
   subpath. Shell commands and downloads ask for permission first.
-- **UI**: clean dark command-only TUI — no option buttons or menus, every
-  option is a `/command`. At >= 100 columns a side panel shows a live RAM
-  usage chart box plus device/service details; below that the side panel is
-  hidden automatically.
+- **UI**: clean dark command-only TUI — centered **Fresh Start** screen
+  (blocky `FRIDAY` wordmark + composer) and an **Active Conversation** screen
+  (diagnostics, live response, metrics, composer). No option buttons or menus,
+  every option is a `/command`; slash prefix autocomplete (`/he` → `/help`,
+  Tab/arrows cycle, Enter runs). At >= 100 columns a side panel shows a live
+  RAM usage chart box plus device/service details; below that the side panel
+  is hidden automatically.
+- **Games vs AI**: offline, no model needed. `/games` lists 14 games;
+  `/game tic-tac-toe 5` starts and moves, `/move <move>`, `/resign`.
 
 ## 7. Termux quirks
 

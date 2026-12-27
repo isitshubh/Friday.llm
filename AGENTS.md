@@ -14,7 +14,7 @@ and are reported explicitly at startup, never aborting the app.
 ```
 friday/                 package
   paths.py config.py db.py knowledge.py permissions.py tools.py
-  llm.py mock_provider.py agent.py personas.py types.py gguf.py
+  llm.py mock_provider.py agent.py personas.py types.py gguf.py games.py
   restricted_python.py restricted_runner.py telemetry.py deps.py
   voice.py vision.py brief.py runtime.py web.py bots.py __main__.py
   ui/app.py ui/modals.py ui/ramchart.py ui/app.tcss
@@ -60,8 +60,8 @@ Never commit model files, API keys, or the SQLite database.
   first. Outputs are truncated to `caps.max_output_chars`. `WebClient` and
   `BotManager` are injected from Runtime.
 - **Web** (`web.py`): `WebClient.search` POSTs to DuckDuckGo HTML
-  (`https://html.duckduckgo.com/html/`, browser UA) and parses
-  `result__a`/`result__snippet`, falling back to the Wikipedia API; empty
+  (`https://html.duckduckgo.com/html/`, descriptive `FRIDAY/1.0` UA) and
+  parses `result__a`/`result__snippet`, falling back to the Wikipedia API; empty
   results/HTTP errors raise `WebError` with status detail. `WebClient.fetch`
   accepts public `http(s)` URLs only (blocks loopback, private/link-local IPs,
   `.local`, credentials, non-http schemes), strips scripts/styles/noscript,
@@ -117,28 +117,49 @@ Never commit model files, API keys, or the SQLite database.
   info and applies low-RAM caps; `Telemetry.refresh_ram()` is a lightweight
   `/proc/meminfo` sample (`ram_used_mb`, `ram_used_percent`) used by the side
   panel RAM chart without re-applying caps.
+- **Games** (`games.py`): 14 deterministic offline games vs AI with
+  `GameInfo`/`GAME_INFOS`, aliases (`resolve_game_id`), `GameError`, base
+  `BaseGame` + concrete classes, `format_game_list()`, and `GameManager`
+  (`start`, `move`, `play_start`, `resign`, `reset`, stats). Reversi's
+  `_settle()` runs consecutive AI turns (passing only when the AI has no legal
+  move) until it is the player's turn or the board is done; Connect Four uses
+  bounded minimax depth 3.
 - **UI** (`ui/app.py`, `ui/modals.py`, `ui/ramchart.py`, `ui/app.tcss`):
-  command-only, clean dark TUI using the custom `friday-dark` theme
-  (`ui.theme`). There are no option panels, modals or action buttons; all
-  options are slash commands with inline output in `chat_log`. `ui.show_home`
-  shows the logo banner only. The only buttons are the three Permission Queue
-  choices (`#perm-once`, `#perm-session`, `#perm-deny`), focused on pending
-  requests with Up/Down/Left/Right + Enter; the prompt is disabled until the
-  request resolves. Startup order = history → knowledge rescan → deps check →
-  log Working/Not Working → Daily Brief → refresh status/device → focus
-  prompt; `startup_done` becomes True for tests. At >= `ui.compact_width`
-  (default 100) a side panel (`#side-panel`) shows the live `RamChart` above
-  device/service details (`#device-details`); narrower layouts add `compact`
-  to the body and hide the side panel/hints. Resizing toggles the layout
-  automatically. Slash commands cover `/new`, `/models` (list/switch local
-  GGUF + restart server), `/model`, `/restart`, `/persona`, `/settings`,
-  `/set`, `/theme`, `/history`, `/dir`/`/workspace`, `/shell`, `/python`,
-  `/search`, `/remember`, `/open`, `/download`, `/web`, `/fetch`, `/bots`,
-  `/bot ...`, `/brief`, `/scan`, `/deps`, `/stats`, voice commands (`/mute`, `/unmute`, `/speak`, `/listen`, `/cam`), `/capabilities`,
-  `/home`, `/help`, `/quit`; `/bot run` executes a bot turn with its
-  instructions as `extra_system`, and due automation bots run from a
-  throttled tick (`bots.auto_check_seconds`) while idle. Ctrl+Q quits, Ctrl+L
-  clears the view only.
+  dark command-driven TUI using the custom `friday-dark` theme (`ui.theme`)
+  with two screens. **Fresh Start** (`#fresh-screen`, shown on launch without
+  active history and after `/new` or `/home`) centers a two-tone blocky
+  `FRIDAY` wordmark (`fresh_wordmark_text`, responsive down to `FRIDAY`),
+  shaded composer (`#fresh-composer`/`#fresh-prompt`), cyan left accent and
+  `Ask anything...` placeholder, meta line (`Build · <model> Friday`), and
+  workspace path/hints. **Active** (`#active-screen`, after the first message
+  or when history resumes) shows `#conversation-header`, `#chat-log`, inline
+  `#live-response`, runtime metrics (`#runtime-metrics`), composer
+  (`#composer`/`#prompt` + `#composer-footer`). Welcome diagnostics
+  (`format_capabilities_text`: numbered cyan features, amber "Not available
+  ... reported in /deps", terracotta "Honest caveat:", purple "Important
+  security note") plus Dependency Check and Daily Brief are logged only on
+  transition/startup active, not on Fresh Start. No option panels, menus,
+  modals or action buttons exist; only the three Permission Queue buttons
+  (`#perm-once`, `#perm-session`, `#perm-deny`) are present. Prefix
+  autocomplete on both inputs (`COMMAND_SPECS`, `#fresh-suggestions`/
+  `#cmd-suggestions`) lists matches for `/prefix` (compact wrapping list for
+  broad prefixes like `/`), cycles/completes on Tab/Shift+Tab/arrows, and
+  reports ambiguous prefixes inline; `Ctrl+P` logs `HELP_TEXT`, `Shift+Tab`
+  logs personas/bots. At >= `ui.compact_width` (default 100) a side panel
+  (`#side-panel`) shows the live `RamChart` above `#device-details`; narrower
+  widths add `compact` to `#body` and hide the side panel. Layout updates on
+  resize. Startup order = runtime/db → history → knowledge rescan → deps
+  check → Daily Brief → first screen; `startup_done` becomes True for tests.
+  Slash commands include `/new`, `/models`, `/model`, `/restart`, `/persona`,
+  `/settings`, `/set`, `/theme`, `/history`, `/dir`/`/workspace`, `/shell`,
+  `/python`, `/search`, `/remember`, `/open`, `/download`, `/web`, `/fetch`,
+  `/games`, `/game`, `/move`, `/resign`, `/bots`, `/bot ...` (`new`/`run`/
+  `schedule`/`delete`/`show`), `/brief`, `/scan`, `/deps`, `/stats`, voice
+  commands (`/mute`, `/unmute`, `/speak`, `/listen`, `/cam`), `/capabilities`,
+  `/home`, `/help`, `/commands`, `/quit`. `/bot run` executes a bot turn with
+  its instructions as `extra_system`; due automation bots run from a throttled
+  tick (`bots.auto_check_seconds`) while idle. Ctrl+Q quits, Ctrl+L clears the
+  view only.
 - **Runtime first launch** writes pristine `DEFAULT_CONFIG` to
   `data/config.json` (before env/overrides), creates `data/friday.sqlite`,
   and `Paths.ensure_dirs()` creates the required directories including
@@ -175,6 +196,7 @@ escape, timeout/step limit), router request shapes for OpenAI/Anthropic/GGUF
 plus SSE streaming, mock agent loop with a tool approval round trip, daily
 brief and deps report, web search/fetch parsing + fallback + URL safety,
 bot CRUD/scheduling/tools/due runs, local model auto-start/switch/restart,
-RAM telemetry/chart, and the TUI command-only layout in wide (120x36), compact
-(50x24/40x24) and resized terminals including permission buttons/keys and
-inline command outputs/settings hot-swaps.
+RAM telemetry/chart, the 14-game engine/manager, slash prefix autocomplete,
+Fresh Start/Active screen transitions, and the TUI command-only layout in wide
+(120x36), compact (50x24/40x24) and resized terminals including permission
+buttons/keys and inline command outputs/settings hot-swaps.

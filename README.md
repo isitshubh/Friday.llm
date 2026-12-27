@@ -41,20 +41,34 @@ SQLite on local storage.
 
 ## Using FRIDAY
 
-Startup shows a banner (when `ui.show_home` is on), then the launch sequence:
-history → knowledge rescan → dependency check (explicit **Working** /
-**Not Working** lists with reasons and fix hints) → Daily Brief → live
-telemetry. Optional failures are reported and never abort the app.
+The TUI has two dark, command-driven screens:
+
+- **Fresh Start** — shown on launch with no active history and after `/new`
+  (or `/home`): a centered two-tone blocky `FRIDAY` wordmark, a shaded prompt
+  box with a cyan left accent and `Ask anything...` placeholder, a footer
+  line with workspace path + git branch and shortcuts.
+- **Active Conversation** — shown once a message is sent or a chat is resumed:
+  a slim `FRIDAY Termux assistant build` header, the scrollable chat log
+  (welcome diagnostics + Daily Brief on first entry), an inline live-response
+  area, runtime metrics (`Build · <model> · elapsed · tok/s`), the prompt
+  composer, and the `Build · <model> Friday` footer.
 
 Everything is a slash command — there are no option panels, menus or action
 buttons in chat. The only buttons are the three Permission Queue choices when
-an action needs approval.
+an action needs approval. Startup still runs history → knowledge rescan →
+dependency check (explicit **Working** / **Not Working** lists with reasons
+and fix hints) → Daily Brief → live telemetry; optional failures are reported
+and never abort the app.
 
-The top status bar shows live chips:
-`[Provider: model] [Persona: name] [Voice: ON/OFF] [Cam: OK/--] [Deps: OK/WARN(n)/FAIL(n)]`.
+**Slash autocomplete**: type `/` in either prompt to list every command;
+typing a prefix narrows it (e.g. `/he` → `/help`). `Tab`/`Shift+Tab` or
+`Up`/`Down` cycle matches, `Enter` runs an exact/unique-prefix command, and an
+ambiguous prefix explains the matching commands inline. `Ctrl+P` lists all
+commands in chat, `Shift+Tab` prints available personas and bots.
 
 On screens at least `ui.compact_width` (default 100) columns wide, a side
-panel appears beside the chat with a **live RAM usage chart box** (bar +
+panel appears beside the Fresh Start or Active Conversation screen with a
+**live RAM usage chart box** (bar +
 sparkline sampled from `/proc/meminfo` on every tick) and a device/services
 summary (OS, RAM, storage, provider/model, persona, voice, camera, caps, DB,
 knowledge, workspace, models, bots, queue). Below 100 columns the side panel
@@ -75,9 +89,10 @@ this device. All options are inline command output.
 | Settings | `/settings`, `/set <key> <value>`, `/theme [name]` |
 | Workspace & files | `/dir [subpath]`, `/workspace [path]`, `/shell <cmd>`, `/python <code>`, `/remember <text>`, `/open <url>`, `/download <url> [dest]` |
 | Knowledge & web | `/search <query>`, `/scan`, `/brief`, `/deps`, `/stats`, `/web <query>`, `/fetch <url>` |
+| Games vs AI | `/games`, `/game [id] [move]`, `/move <move>`, `/resign` |
 | Bots | `/bots [classic\|automation]`, `/bot show <name>`, `/bot new <classic\|automation> <name> [every <minutes>] :: <instructions>`, `/bot run <name> [task]`, `/bot schedule <name> <minutes>`, `/bot delete <name>` |
 | Voice & camera | `/mute`, `/unmute`, `/speak`, `/listen`, `/cam` |
-| Session | `/capabilities`, `/home`, `/help`, `/quit` |
+| Session | `/capabilities`, `/new`, `/home`, `/help`, `/commands`, `/quit` |
 
 `/set` keys: `temperature`, `context`, `max_tokens`, `low_ram`, `theme`,
 `compact_prompt`, `compact_tools`. Settings, theme, model and persona changes
@@ -85,6 +100,16 @@ are saved to `data/config.json` and apply immediately in the same session.
 
 Ask naturally in chat too — FRIDAY can call workspace, knowledge, web, bot,
 shell and Python tools; sensitive actions enter the Permission Queue.
+
+## Games vs AI
+
+`/games` lists 14 built-in, offline, deterministic games that need no LLM
+tokens: Tic-Tac-Toe, Connect Four, Reversi/Othello, Nim, Take 21, Rock Paper
+Scissors, Mastermind, Hangman, Wordle, Number Guess, Word Scramble, Dice Duel
+(Pig), Blackjack, and Math Duel. Start with `/game <id> [move]`, play with
+`/move <move>` (or inline `/game <id> <move>`), check the active board with
+`/game`, and forfeit with `/resign`. Boards, errors and win/loss records are
+printed inline in chat; `/new` resets the active game.
 
 ## Models and providers
 
@@ -126,8 +151,10 @@ session stay intact.
 FRIDAY can search the live web from chat (`web_search` tool, or a natural
 "search the web for ..." request) and via commands:
 
-- `/web <query>` — search DuckDuckGo HTML (POST `html.duckduckgo.com/html/`),
-  with a Wikipedia API fallback. Returns titles, URLs and snippets.
+- `/web <query>` — search DuckDuckGo HTML (POST `html.duckduckgo.com/html/`)
+  with a Wikipedia API fallback. Returns titles, URLs and snippets. FRIDAY
+  sends a descriptive `FRIDAY/1.0` User-Agent (generic browser strings get
+  HTTP 429 from Wikipedia's API).
 - `/fetch <url>` — download a public web page and extract readable text
   (scripts/styles stripped, capped at `web.max_page_chars`, default 4000).
 

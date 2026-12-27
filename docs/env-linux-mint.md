@@ -121,9 +121,17 @@ providers can be missing at once; swap to whichever one has a key with
   directory. `/dir` shows its absolute path and contents; `/workspace <path>`
   lists a subpath; `workspace_*` tools and `/shell` (after permission) work
   there.
-- **UI layout**: clean dark theme (`friday-dark`), no option buttons/panels.
-  At terminals at least 100 columns wide a side panel shows a live RAM chart
-  plus device/service details; narrower screens hide it. Resize is automatic.
+- **UI layout**: clean dark theme (`friday-dark`) with a centered **Fresh
+  Start** screen (blocky `FRIDAY` wordmark + composer) and an **Active
+  Conversation** screen (diagnostics log, live response, metrics, composer).
+  No option buttons/panels or menus — everything is a slash command, with
+  prefix autocomplete (`/he` → `/help`, Tab cycles/completes). At terminals
+  at least 100 columns wide a side panel shows a live RAM chart plus
+  device/service details; narrower screens hide it. Resize is automatic.
+- **Games vs AI**: `/games` lists 14 offline games (Tic-Tac-Toe, Connect Four,
+  Reversi, Nim, Take 21, Rock Paper Scissors, Mastermind, Hangman, Wordle,
+  Number Guess, Word Scramble, Dice Duel, Blackjack, Math Duel); start with
+  `/game <id> [move]`, play `/move <move>`, forfeit `/resign`.
 
 ## Startup dependency check
 

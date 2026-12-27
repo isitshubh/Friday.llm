@@ -137,8 +137,72 @@ async def test_ui_wide_startup_command_only_layout_and_live_ram_chart(seeded, to
     app = make_app(seeded)
     async with app.run_test(size=(120, 36)) as pilot:
         await start(app, pilot)
+
+        # Fresh Start: no active history -> centered wordmark + composer, empty hidden log.
+        assert app._fresh is True
+        assert app.fresh_screen.display is True and app.active_screen.display is False
+        assert flat_log(app) == ""
+        logo = app.fresh_logo.render()
+        assert "█" in logo.plain
+        styles = " ".join(str(span.style) for span in logo.spans)
+        assert "75,85,99" in styles or "91,100,114" in styles
+        assert "255,255,255" in styles or "229,231,235" in styles
+        assert "mock-1 Friday" in rendered(app.fresh_meta)
+        assert "Build" in rendered(app.fresh_meta)
+        assert "Ask anything" in str(app.fresh_prompt.placeholder)
+        assert "shift+tab" in rendered(app.fresh_hints) and "ctrl+p" in rendered(app.fresh_hints)
+        assert rendered(app.fresh_path)
+        assert app.focused is app.fresh_prompt and app.input is app.fresh_prompt
+
+        # command-only UI: no option buttons/grid/modals, only permission buttons
+        assert len(app.query("#actions")) == 0
+        assert len(app.query(".dialog")) == 0
+        buttons = list(app.query(Button))
+        assert {b.id for b in buttons} == {"perm-once", "perm-session", "perm-deny"}
+        assert all(b.disabled for b in buttons)
+        assert app.permission_panel.display is False
+        assert app.fresh_hints.display is True
+
+        # clean dark theme
+        assert app.theme == "friday-dark"
+
+        # wide layout: side panel with live RAM chart visible beside Fresh Start
+        assert app._compact is False
+        assert "wide" in app.body.classes
+        assert app.side_panel.display is True
+        assert app.ram_chart.display is True
+        chart_text = rendered(app.ram_chart)
+        assert "RAM" in chart_text
+        info = app.runtime.telemetry.info
+        if info.ram_total_mb is not None:
+            assert app.ram_chart.samples, "RAM chart should have a live sample"
+            assert "GB" in chart_text and ("█" in chart_text or "░" in chart_text)
+        assert app.fresh_screen.region.right <= app.side_panel.region.x
+        for widget, label in (
+            (app.fresh_logo, "fresh logo"),
+            (app.fresh_composer, "fresh composer"),
+            (app.fresh_prompt, "fresh prompt"),
+            (app.fresh_path, "fresh path"),
+            (app.fresh_hints, "fresh hints"),
+            (app.side_panel, "side panel"),
+            (app.ram_chart, "ram chart"),
+        ):
+            assert_inside(widget.region, app.size, label)
+
+        # First message leaves Fresh Start for the Active Conversation screen.
+        await submit(app, pilot, "hello there")
+        await wait_for(lambda: not app.busy and "FRIDAY:" in flat_log(app), pilot, msg="first chat")
+        assert app._fresh is False
+        assert app.fresh_screen.display is False and app.active_screen.display is True
+        assert app.focused is app.prompt and app.input is app.prompt
         log = flat_log(app)
 
+        # Screen 2 diagnostics: numbered features + amber missing list + caveat + security note
+        assert "What FRIDAY can really do" in log
+        assert "1. Chat with memory" in log and "2. Live web" in log
+        assert "Games vs AI" in log and "/games" in log
+        assert "Not available on this device right now (reported in /deps)" in log
+        assert "Honest caveat:" in log and "Important security note" in log
         # dependency check rendered as two explicit lists, before the Daily Brief
         assert "Dependency Check" in log
         assert "Working (" in log and "Not Working (" in log
@@ -149,12 +213,13 @@ async def test_ui_wide_startup_command_only_layout_and_live_ram_chart(seeded, to
         assert app.deps_report is not None and app.deps_report.ok is True
         assert app.deps_report.find("llama-server").ok is False
 
-        # status bar chips
-        status = rendered(app.status_bar)
-        assert "[Mock: mock-1]" in status
-        assert "[Persona: FRIDAY Standard]" in status
-        assert "[Voice: OFF]" in status
-        assert "[Deps: WARN(" in status
+        # Screen 2 chrome: header + metrics + composer/footer with block cursor styling
+        assert rendered(app.conversation_header) == "FRIDAY Termux assistant build +"
+        metrics = rendered(app.runtime_metrics)
+        assert "Build" in metrics and "mock-1" in metrics and "tok/s" in metrics
+        assert rendered(app.composer_footer) == "Build · mock-1 Friday"
+        assert app.composer_footer.display is True
+        assert app.cmd_suggestions.display is False
 
         # side device panel
         details = rendered(app.device_details)
@@ -184,40 +249,19 @@ async def test_ui_wide_startup_command_only_layout_and_live_ram_chart(seeded, to
         ):
             assert expected in details, expected
 
-        # command-only UI: no option buttons/grid/modals, only permission buttons
-        assert len(app.query("#actions")) == 0
-        assert len(app.query(".dialog")) == 0
-        buttons = list(app.query(Button))
-        assert {b.id for b in buttons} == {"perm-once", "perm-session", "perm-deny"}
-        assert all(b.disabled for b in buttons)
-        assert app.permission_panel.display is False
-        assert app.hints.display is True
-
-        # clean dark theme
-        assert app.theme == "friday-dark"
-
-        # wide layout: side panel with live RAM chart visible beside chat
-        assert app._compact is False
-        assert "wide" in app.body.classes
-        assert app.side_panel.display is True
-        assert app.ram_chart.display is True
-        chart_text = rendered(app.ram_chart)
-        assert "RAM" in chart_text
-        info = app.runtime.telemetry.info
-        if info.ram_total_mb is not None:
-            assert app.ram_chart.samples, "RAM chart should have a live sample"
-            assert "GB" in chart_text and ("█" in chart_text or "░" in chart_text)
         assert app.chat_log.region.right <= app.side_panel.region.x
         for widget, label in (
+            (app.conversation_header, "header"),
             (app.chat_log, "chat"),
+            (app.runtime_metrics, "metrics"),
+            (app.composer, "composer"),
+            (app.prompt, "prompt"),
+            (app.composer_footer, "footer"),
             (app.side_panel, "side panel"),
             (app.ram_chart, "ram chart"),
-            (app.status_bar, "status bar"),
-            (app.input, "prompt"),
-            (app.hints, "hints"),
         ):
             assert_inside(widget.region, app.size, label)
-        assert app.focused is app.input
+        assert app.prompt.region.height == 1
         assert app.input.disabled is False
 
 
@@ -285,13 +329,14 @@ async def test_ui_command_driven_chat_settings_and_theme(seeded, tool_free_path,
         await wait_for(lambda: "Model → Grok / grok-3-mini-custom" in flat_log(app), pilot, msg="/model grok")
         assert app.cfg["active"]["provider"] == "grok"
         assert app.cfg["providers"]["grok"]["model"] == "grok-3-mini-custom"
-        assert "[Grok: grok-3-mini-custom]" in rendered(app.status_bar)
+        assert "grok-3-mini-custom" in rendered(app.composer_footer)
+        assert "grok-3-mini-custom" in rendered(app.runtime_metrics)
         assert "Grok · grok-3-mini-custom" in rendered(app.device_details)
         await submit(app, pilot, "/model mock mock-1")
         await wait_for(lambda: app.cfg["active"]["provider"] == "mock", pilot, msg="/model mock")
         await submit(app, pilot, "/persona coder")
         await wait_for(lambda: "Persona → Coder" in flat_log(app), pilot, msg="/persona coder")
-        assert "[Persona: Coder]" in rendered(app.status_bar)
+        assert "Coder" in rendered(app.device_details)
         await submit(app, pilot, "persona check")
         await wait_for(
             lambda: not app.busy and "Coder" in app.last_assistant_text,
@@ -402,9 +447,15 @@ async def test_ui_new_history_dir_inline_deps_and_tools(seeded, tool_free_path):
             msg="anchor chat",
         )
         await submit(app, pilot, "/new")
-        await wait_for(lambda: "New chat started" in flat_log(app), pilot, msg="/new")
+        await wait_for(
+            lambda: app._fresh and app.fresh_screen.display and not app.active_screen.display,
+            pilot,
+            msg="/new returns to Fresh Start",
+        )
         assert app.session_id != first_session
+        assert flat_log(app) == ""
         assert "blue robot is called Bolt" not in flat_log(app)
+        assert app.focused is app.fresh_prompt and app.input is app.fresh_prompt
         await submit(app, pilot, "/history")
         await wait_for(lambda: "Chat history" in flat_log(app), pilot, msg="/history")
         log = flat_log(app)
@@ -559,24 +610,35 @@ async def test_ui_compact_50x24_hides_side_panel_and_permission_flow(seeded, too
         assert app._compact is True
         assert "compact" in app.body.classes
         assert app.side_panel.display is False
-        assert app.hints.display is False
+        assert app.fresh_hints.display is True
         assert len(app.query("#actions")) == 0
         assert {b.id for b in app.query(Button)} == {"perm-once", "perm-session", "perm-deny"}
         assert all(b.disabled for b in app.query(Button))
         assert app.permission_panel.display is False
         for widget, label in (
+            (app.fresh_logo, "fresh logo compact"),
+            (app.fresh_composer, "fresh composer compact"),
+            (app.fresh_prompt, "fresh prompt compact"),
+            (app.fresh_path, "fresh path compact"),
+            (app.fresh_hints, "fresh hints compact"),
+        ):
+            assert_inside(widget.region, app.size, label)
+        assert "commands" in rendered(app.fresh_hints)
+
+        # compact permission: label shortened, keyboard Deny, fits inside
+        await submit(app, pilot, "run shell: echo compact-once")
+        await wait_for(lambda: bool(app.queue.pending), pilot, msg="compact permission")
+        assert app.active_screen.display is True and app._fresh is False
+        for widget, label in (
             (app.chat_log, "chat compact"),
-            (app.status_bar, "status compact"),
-            (app.input, "prompt compact"),
+            (app.runtime_metrics, "metrics compact"),
+            (app.composer, "composer compact"),
+            (app.prompt, "prompt compact"),
         ):
             assert_inside(widget.region, app.size, label)
         assert app.chat_log.region.height >= 1
         log = flat_log(app)
         assert "Working (" in log and "Not Working (" in log and "Daily Brief:" in log
-
-        # compact permission: label shortened, keyboard Deny, fits inside
-        await submit(app, pilot, "run shell: echo compact-once")
-        await wait_for(lambda: bool(app.queue.pending), pilot, msg="compact permission")
         assert app.permission_panel.display is True
         assert str(app.perm_buttons[1].label) == "Always Allow"
         preview = rendered(app.permission_preview)
@@ -629,14 +691,16 @@ async def test_ui_compact_40x24_fits_and_narrow_permission_buttons(paths, tool_f
 
         assert app._compact is True
         assert app.side_panel.display is False
-        assert app.hints.display is False
+        assert app.fresh_hints.display is True
         for widget, label in (
-            (app.status_bar, "narrow status"),
-            (app.chat_log, "narrow chat"),
-            (app.input, "narrow prompt"),
+            (app.fresh_logo, "narrow logo"),
+            (app.fresh_composer, "narrow composer"),
+            (app.fresh_prompt, "narrow prompt"),
+            (app.fresh_path, "narrow path"),
+            (app.fresh_hints, "narrow hints"),
         ):
             assert_inside(widget.region, app.size, label)
-        assert app.chat_log.region.height >= 1
+        assert "ctrl+p" in rendered(app.fresh_hints)
 
         await submit(app, pilot, "run shell: echo narrow-ok")
         await wait_for(lambda: bool(app.queue.pending), pilot, msg="narrow permission")
@@ -646,6 +710,14 @@ async def test_ui_compact_40x24_fits_and_narrow_permission_buttons(paths, tool_f
             assert_inside(button.region, app.size, f"narrow {button.id}")
         assert app.perm_buttons[-1].region.right <= app.size.width
         assert app.chat_log.region.height >= 1
+        for widget, label in (
+            (app.conversation_header, "narrow header"),
+            (app.chat_log, "narrow chat"),
+            (app.runtime_metrics, "narrow metrics"),
+            (app.composer, "narrow composer active"),
+            (app.prompt, "narrow prompt active"),
+        ):
+            assert_inside(widget.region, app.size, label)
         await pilot.click("#perm-deny")
         await wait_for(
             lambda: not app.busy and "Denied" in app.last_assistant_text,
@@ -663,33 +735,42 @@ async def test_ui_resize_toggles_side_panel_and_ram_chart(paths, tool_free_path)
     async with app.run_test(size=(120, 36)) as pilot:
         await start(app, pilot)
         assert app._compact is False and app.side_panel.display is True
-        assert app.hints.display is True
+        assert app.fresh_hints.display is True
+        assert "shift+tab" in rendered(app.fresh_hints)
 
         await pilot.resize_terminal(80, 30)
         await wait_for(lambda: app._compact and app.size.width == 80, pilot, msg="resize 80")
         await pilot.pause(0.05)
-        assert app.side_panel.display is False and app.hints.display is False
-        assert_inside(app.chat_log.region, app.size, "resized chat compact")
-        assert_inside(app.input.region, app.size, "resized prompt compact")
+        assert app.side_panel.display is False
+        for widget, label in (
+            (app.fresh_logo, "fresh logo 80"),
+            (app.fresh_composer, "fresh composer 80"),
+            (app.fresh_prompt, "fresh prompt 80"),
+            (app.fresh_path, "fresh path 80"),
+            (app.fresh_hints, "fresh hints 80"),
+        ):
+            assert_inside(widget.region, app.size, label)
 
         await pilot.resize_terminal(50, 24)
         await wait_for(lambda: app.size.width == 50, pilot, msg="resize 50")
         await pilot.pause(0.05)
         assert app.side_panel.display is False
-        assert app.chat_log.region.height >= 1
+        assert_inside(app.fresh_composer.region, app.size, "fresh composer 50")
+        assert_inside(app.fresh_prompt.region, app.size, "fresh prompt 50")
 
         await pilot.resize_terminal(190, 40)
         await wait_for(lambda: not app._compact and app.size.width == 190, pilot, msg="resize 190")
         await pilot.pause(0.05)
-        assert app.side_panel.display is True and app.hints.display is True
+        assert app.side_panel.display is True and app.fresh_hints.display is True
         assert app.ram_chart.display is True
-        assert app.chat_log.region.right <= app.side_panel.region.x
+        assert app.fresh_screen.region.right <= app.side_panel.region.x
         for widget, label in (
-            (app.chat_log, "chat 190"),
+            (app.fresh_logo, "logo 190"),
+            (app.fresh_composer, "composer 190"),
             (app.side_panel, "side 190"),
             (app.ram_chart, "ram 190"),
-            (app.input, "prompt 190"),
-            (app.hints, "hints 190"),
+            (app.fresh_path, "path 190"),
+            (app.fresh_hints, "hints 190"),
         ):
             assert_inside(widget.region, app.size, label)
 
@@ -698,8 +779,18 @@ async def test_ui_resize_toggles_side_panel_and_ram_chart(paths, tool_free_path)
         await wait_for(lambda: app.size.width == 100 and not app._compact, pilot, msg="resize 100")
         await pilot.pause(0.05)
         assert app.side_panel.display is True
-        assert app.chat_log.region.right <= app.side_panel.region.x
+        assert app.fresh_screen.region.right <= app.side_panel.region.x
         assert app.ram_chart.region.width > 0 and app.ram_chart.region.height > 0
+        await submit(app, pilot, "/help")
+        await wait_for(lambda: "Slash commands" in flat_log(app), pilot, msg="active at 100")
+        await pilot.pause(0.05)
+        assert app.chat_log.region.right <= app.side_panel.region.x
+        for widget, label in (
+            (app.chat_log, "chat 100"),
+            (app.runtime_metrics, "metrics 100"),
+            (app.prompt, "prompt 100"),
+        ):
+            assert_inside(widget.region, app.size, label)
 
 
 # ------------------------------------------------------------------ config failure resilience
@@ -709,53 +800,60 @@ async def test_ui_startup_survives_corrupt_config(paths, tool_free_path):
     app = make_app(paths)
     async with app.run_test(size=(120, 36)) as pilot:
         await start(app, pilot)
+        assert app._fresh is True and app.fresh_screen.display is True
+        await submit(app, pilot, "/help")
+        await wait_for(lambda: "Slash commands" in flat_log(app), pilot, msg="help after config error")
         log = flat_log(app)
         assert "could not read config.json" in log
         assert "Dependency Check" in log and "Working (" in log and "Daily Brief:" in log
         assert app.input.disabled is False and app.focused is app.input
         assert app._compact is False
         assert len(app.query("#actions")) == 0
-        await submit(app, pilot, "/help")
-        await wait_for(lambda: "Slash commands" in flat_log(app), pilot, msg="help after config error")
 
 
-# ------------------------------------------------------ home logo banner only
-async def test_ui_home_is_logo_banner_only_no_option_screen(seeded, tool_free_path):
+# -------------------------------------------------- /home returns Fresh Start
+async def test_ui_home_returns_fresh_start_no_option_screen(seeded, tool_free_path):
     app = make_app(seeded, {"ui": {"show_home": True}})
     async with app.run_test(size=(120, 36)) as pilot:
         await start(app, pilot)
-        log = flat_log(app)
-        assert "██" in log and "JUST A RATHER VERY INTELLIGENT SYSTEM" in log
-        assert "Type /help for commands" in log
-        assert "New Chat" not in log and "Settings" not in log
+        assert app._fresh is True and app.fresh_screen.display is True
+        assert "█" in app.fresh_logo.render().plain
+        assert flat_log(app) == ""
         assert len(app.query(".dialog")) == 0
         assert {b.id for b in app.query(Button)} == {"perm-once", "perm-session", "perm-deny"}
-        assert app.focused is app.input
+        assert app.focused is app.input is app.fresh_prompt
 
-        count = flat_log(app).count("JUST A RATHER VERY INTELLIGENT SYSTEM")
+        await submit(app, pilot, "hello there")
+        await wait_for(lambda: not app.busy and "FRIDAY:" in flat_log(app), pilot, msg="chat before /home")
+        assert app._fresh is False and app.active_screen.display is True
+        count = len(app.chat_log.lines)
         await submit(app, pilot, "/home")
         await wait_for(
-            lambda: flat_log(app).count("JUST A RATHER VERY INTELLIGENT SYSTEM") > count,
+            lambda: app._fresh and app.fresh_screen.display and not app.active_screen.display,
             pilot,
-            msg="/home banner",
+            msg="/home returns Fresh Start",
         )
+        assert app.focused is app.fresh_prompt
+        assert len(app.chat_log.lines) == count  # conversation log stays in memory
         assert len(app.query(".dialog")) == 0
 
 
-async def test_ui_home_banner_fits_compact(seeded, tool_free_path):
+async def test_ui_fresh_start_fits_compact(seeded, tool_free_path):
     app = make_app(seeded, {"ui": {"show_home": True}})
     async with app.run_test(size=(40, 24)) as pilot:
         await start(app, pilot)
-        log = flat_log(app)
-        assert "___ ____ _____" in log
         assert app._compact is True and app.side_panel.display is False
+        logo = app.fresh_logo.render().plain
+        assert "█" in logo
+        assert max(len(line) for line in logo.splitlines()) <= 38
         for widget, label in (
-            (app.status_bar, "home compact status"),
-            (app.chat_log, "home compact chat"),
-            (app.input, "home compact prompt"),
+            (app.fresh_logo, "home compact logo"),
+            (app.fresh_composer, "home compact composer"),
+            (app.fresh_prompt, "home compact prompt"),
+            (app.fresh_path, "home compact path"),
+            (app.fresh_hints, "home compact hints"),
         ):
             assert_inside(widget.region, app.size, label)
-
 
 def test_logo_fits_narrow_and_wide():
     for width, marker in ((120, "███████╗"), (50, " ___ ____ _____"), (34, "╔═╗")):
@@ -952,6 +1050,8 @@ async def test_ui_due_automation_bot_runs_and_reschedules(seeded, tool_free_path
 
         ran = await app._run_due_bots()
         assert ran == 1
+        await pilot.pause(0.05)
+        assert app._fresh is False and app.active_screen.display is True
         log = flat_log(app)
         assert "[automation:due-check]" in log
         assert "automation bot: due-check" in log
@@ -1009,7 +1109,8 @@ async def test_ui_models_list_switch_and_restart_local_server(seeded, tmp_path, 
         assert proc_a is not None and proc_a.poll() is None
         saved = json.loads((seeded.data_dir / "config.json").read_text(encoding="utf-8"))
         assert saved["providers"]["gguf"]["model"] == "tiny-a.gguf"
-        assert "[GGUF: tiny-a]" in rendered(app.status_bar)
+        assert "tiny-a" in rendered(app.composer_footer)
+        assert "tiny-a" in rendered(app.runtime_metrics)
 
         await submit(app, pilot, "/restart")
         await wait_for(lambda: "Local GGUF server restarted" in flat_log(app), pilot, timeout=12.0, msg="/restart")
@@ -1033,7 +1134,8 @@ async def test_ui_models_list_switch_and_restart_local_server(seeded, tmp_path, 
         await submit(app, pilot, "/models")
         await wait_for(lambda: "* tiny-b.gguf" in flat_log(app), pilot, msg="active marker")
         assert "GGUF · tiny-b" in rendered(app.device_details)
-        assert "[GGUF: tiny-b]" in rendered(app.status_bar)
+        assert "tiny-b" in rendered(app.composer_footer)
+        assert "tiny-b" in rendered(app.runtime_metrics)
 
         await submit(app, pilot, "/models missing-model")
         await wait_for(
@@ -1041,3 +1143,243 @@ async def test_ui_models_list_switch_and_restart_local_server(seeded, tmp_path, 
             pilot,
             msg="/models missing",
         )
+
+
+# ------------------------------------------------- slash prefix autocomplete
+async def test_ui_slash_prefix_autocomplete_tab_cycle_and_submit(seeded, tool_free_path):
+    from friday.ui.app import COMMAND_SPECS as SPECS
+
+    app = make_app(seeded)
+    async with app.run_test(size=(120, 36)) as pilot:
+        await start(app, pilot)
+        assert app._fresh is True
+        assert app.fresh_suggestions.display is False
+
+        # Typing /he lists commands starting with /he (not a menu/option panel).
+        app.fresh_prompt.focus()
+        app.fresh_prompt.value = "/he"
+        await pilot.pause(0.05)
+        assert app.fresh_suggestions.display is True
+        text = app.fresh_suggestions.render().plain
+        assert "Commands starting with '/he'" in text
+        assert "/help" in text and "list every slash command" in text
+        assert "/history" not in text and "/games" not in text
+        assert app.cmd_suggestions.display is False
+        assert len(app.query(".dialog")) == 0 and len(app.query("#actions")) == 0
+
+        # Tab completes the unique suggestion (with trailing space).
+        await pilot.press("tab")
+        await pilot.pause(0.03)
+        assert app.fresh_prompt.value == "/help "
+
+        # Multiple matches cycle with Tab/Shift+Tab/arrows and wrap around.
+        app.fresh_prompt.value = "/m"
+        await pilot.pause(0.05)
+        text = app.fresh_suggestions.render().plain
+        for expected in ("/model", "/models", "/move", "/mute"):
+            assert expected in text
+        assert "(4)" in text
+        seen = []
+        for _ in range(5):
+            await pilot.press("tab")
+            await pilot.pause(0.03)
+            seen.append(app.fresh_prompt.value.strip())
+        assert seen == ["/model", "/models", "/move", "/mute", "/model"]
+        await pilot.press("up")
+        await pilot.pause(0.03)
+        assert app.fresh_prompt.value.strip() == "/mute"
+        await pilot.press("down")
+        await pilot.pause(0.03)
+        assert app.fresh_prompt.value.strip() == "/model"
+
+        # "/" lists all commands; unknown prefixes and arguments hide the list.
+        app.fresh_prompt.value = "/"
+        await pilot.pause(0.05)
+        assert app.fresh_suggestions.display is True
+        slash_text = app.fresh_suggestions.render().plain
+        assert "Commands starting with '/'" in slash_text
+        assert "/games" in slash_text and "/help" in slash_text
+        assert "type more letters" in slash_text
+        app.fresh_prompt.value = "/zzzz"
+        await pilot.pause(0.05)
+        assert app.fresh_suggestions.display is False
+        app.fresh_prompt.value = "/model mock"
+        await pilot.pause(0.05)
+        assert app.fresh_suggestions.display is False
+        app.fresh_prompt.value = "hello"
+        await pilot.pause(0.05)
+        assert app.fresh_suggestions.display is False
+
+        # Enter on unique prefix /he runs /help and moves to Active screen.
+        app.fresh_prompt.value = "/he"
+        await pilot.pause(0.05)
+        await pilot.press("enter")
+        await wait_for(lambda: "Slash commands" in flat_log(app), pilot, msg="/he enter runs /help")
+        assert app._fresh is False
+        assert app.fresh_suggestions.display is False
+        assert app.prompt.value == ""
+        log = flat_log(app)
+        assert "/games" in log and "/move" in log and "/resign" in log
+        assert set(SPECS) and all(cmd.startswith("/") for cmd, _ in SPECS)
+
+        # Active prompt also suggests prefix matches inline.
+        app.prompt.value = "/ga"
+        await pilot.pause(0.05)
+        assert app.cmd_suggestions.display is True
+        assert "/games" in app.cmd_suggestions.render().plain
+        await pilot.press("tab")
+        await pilot.pause(0.03)
+        assert app.prompt.value == "/games "
+        app.prompt.value = "/mo"
+        await pilot.pause(0.05)
+        active_text = app.cmd_suggestions.render().plain
+        assert "/model" in active_text and "/models" in active_text and "/move" in active_text
+        app.prompt.value = "/model mock"
+        await pilot.pause(0.05)
+        assert app.cmd_suggestions.display is False
+
+        # Ambiguous prefix + Enter explains matches inline without crashing.
+        app.prompt.value = "/m"
+        await pilot.pause(0.05)
+        await pilot.press("enter")
+        await wait_for(lambda: "Ambiguous command /m" in flat_log(app), pilot, msg="ambiguous /m")
+        assert "/model" in flat_log(app) and app.prompt.value == "/m"
+        assert app.cmd_suggestions.display is True
+
+
+# ----------------------------------------------------------- games in chat
+async def test_ui_games_commands_inline_play_move_resign_errors(seeded, tool_free_path):
+    app = make_app(seeded)
+    async with app.run_test(size=(120, 36)) as pilot:
+        await start(app, pilot)
+
+        await submit(app, pilot, "/games")
+        await wait_for(lambda: "GAMES VS AI" in flat_log(app), pilot, msg="/games")
+        log = flat_log(app)
+        assert "tic-tac-toe" in log and "connect-four" in log and "reversi" in log
+        assert "rock-paper-scissors" in log and "mastermind" in log and "blackjack" in log
+        assert "math" in log and "/game <id>" in log and "/move <move>" in log
+        assert app._fresh is False and app.active_screen.display is True
+
+        # Start + first move in one command, then /move and /game status.
+        await submit(app, pilot, "/game tic-tac-toe 5")
+        await wait_for(lambda: "Game vs AI · Tic-Tac-Toe" in flat_log(app), pilot, msg="/game start")
+        log = flat_log(app)
+        assert "You played 5" in log and "AI played" in log
+        assert "X" in log and "O" in log
+        await submit(app, pilot, "/game")
+        await wait_for(lambda: "Active game vs AI" in flat_log(app), pilot, msg="/game status")
+        assert "In progress" in flat_log(app)
+        await submit(app, pilot, "/move 9")
+        await wait_for(lambda: "Game move" in flat_log(app), pilot, msg="/move 9")
+        assert "You played 9" in flat_log(app)
+
+        # Invalid moves and game errors are inline and non-fatal.
+        await submit(app, pilot, "/move 5")
+        await wait_for(lambda: "Cell 5 is already taken." in flat_log(app), pilot, msg="occupied move")
+        await submit(app, pilot, "/game nonexistent-game")
+        await wait_for(lambda: "Unknown game 'nonexistent-game'" in flat_log(app), pilot, msg="unknown game")
+        await submit(app, pilot, "/move")
+        await wait_for(lambda: "Usage: /move <move>" in flat_log(app), pilot, msg="/move usage")
+        await submit(app, pilot, "/resign")
+        await wait_for(lambda: "Resigned — AI wins." in flat_log(app), pilot, msg="/resign")
+
+        # Start another game via /game <id> with no move; play a one-command game.
+        await submit(app, pilot, "/game reversi d3")
+        await wait_for(lambda: "Illegal move d3" in flat_log(app), pilot, msg="reversi illegal")
+        await submit(app, pilot, "/game reversi e3")
+        await wait_for(lambda: "Game vs AI · Reversi" in flat_log(app), pilot, msg="reversi start")
+        assert "You played e3" in flat_log(app)
+        await submit(app, pilot, "/game blackjack hit")
+        await wait_for(lambda: "Game vs AI · Blackjack" in flat_log(app), pilot, msg="blackjack hit")
+        assert "You hit" in flat_log(app) or "Bust" in flat_log(app)
+
+        # /new resets active game and returns to Fresh Start.
+        await submit(app, pilot, "/new")
+        await wait_for(lambda: app._fresh and app.fresh_screen.display, pilot, msg="/new resets")
+        assert app.games.active is None
+
+
+# --------------------------------------------- shortcuts, styles, active launch
+async def test_ui_hints_shortcuts_agents_commands_and_modal_styles(seeded, tool_free_path):
+    from types import SimpleNamespace
+
+    from friday.ui.modals import format_capabilities_text, fresh_wordmark_text
+
+    # Wordmark fits every width and has a dim-to-bright two-tone gradient.
+    for width in (120, 90, 80, 50, 40, 36, 30, 20):
+        art = fresh_wordmark_text(width)
+        assert art.plain.strip()
+        assert all(len(line) <= width for line in art.plain.splitlines())
+        assert len({str(span.style) for span in art.spans}) >= 2
+    # Capabilities styling: cyan numbers, amber missing heading, terracotta caveat, purple security.
+    caps = format_capabilities_text(SimpleNamespace(not_working=[SimpleNamespace(name="tts", detail="missing")]))
+    styles = {str(span.style) for span in caps.spans}
+    assert "bold #7dcfff" in styles
+    assert "bold #e0af68" in styles
+    assert "bold #d18f6a" in styles
+    assert "bold #bb9af7" in styles
+    assert "1." in caps.plain and "Game" not in caps.plain.splitlines()[0]
+    assert "Not available on this device right now (reported in /deps)" in caps.plain
+    assert "Honest caveat:" in caps.plain and "Important security note" in caps.plain
+    assert "tts" in caps.plain
+
+    app = make_app(seeded)
+    async with app.run_test(size=(120, 36)) as pilot:
+        await start(app, pilot)
+
+        # ctrl+p commands wired inline from Fresh Start.
+        await pilot.press("ctrl+p")
+        await wait_for(lambda: "Slash commands" in flat_log(app), pilot, msg="ctrl+p")
+        assert app._fresh is False and app.active_screen.display is True
+        assert "/games" in flat_log(app) and "/move" in flat_log(app)
+        assert app.focused is app.prompt
+
+        # /home returns to Fresh Start; shift+tab lists agents/personas/bots inline.
+        await submit(app, pilot, "/home")
+        await wait_for(lambda: app._fresh and app.fresh_screen.display, pilot, msg="/home")
+        await pilot.press("shift+tab")
+        await wait_for(lambda: "Agents, personas & bots" in flat_log(app), pilot, msg="shift+tab")
+        log = flat_log(app)
+        assert "Personas — switch with /persona" in log
+        assert "FRIDAY" in log and "Coder" in log
+        assert "Bots in bots/" in log or "No bots yet" in log
+        assert app._fresh is False and app.focused is app.prompt
+
+        # /capabilities renders the full styled feature/diagnostic block inline.
+        await submit(app, pilot, "/capabilities")
+        await wait_for(lambda: "What FRIDAY can really do" in flat_log(app), pilot, msg="/capabilities")
+        log = flat_log(app)
+        assert "Not available on this device right now (reported in /deps)" in log
+        assert "Honest caveat:" in log and "Important security note" in log
+        assert "Games vs AI" in log and "14 local games" in log
+
+
+async def test_ui_existing_history_launches_active_with_diagnostics(seeded, tool_free_path):
+    # Seed a message into the initial session before launching the TUI.
+    from friday.runtime import Runtime
+
+    base = {
+        "active": {"provider": "mock", "persona": "friday"},
+        "_mock_delay": 0.0,
+        "low_ram": {"enabled": False},
+        "deps": {"endpoint_timeout": 0.05},
+        "voice": {"muted": True},
+    }
+    rt = Runtime(root=str(seeded.root), config_overrides=base)
+    rt.db.add_message(rt.session_id, "user", "remember the blue robot")
+    rt.db.add_message(rt.session_id, "assistant", "Blue robot remembered.")
+    await rt.aclose()
+
+    app = make_app(seeded)
+    async with app.run_test(size=(120, 36)) as pilot:
+        await start(app, pilot)
+        await pilot.pause(0.05)
+        log = flat_log(app)
+        assert "remember the blue robot" in log and "Blue robot remembered." in log
+        assert "Restored 2 message(s)" in log
+        assert "What FRIDAY can really do" in log
+        assert "Dependency Check" in log and "Daily Brief:" in log
+        assert app._fresh is False and app.active_screen.display is True
+        assert app.fresh_screen.display is False
+        assert app.focused is app.prompt

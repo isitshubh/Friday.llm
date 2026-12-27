@@ -15,10 +15,9 @@ from urllib.parse import parse_qs, quote, unquote, urlparse
 
 import httpx
 
-BROWSER_UA = (
-    "Mozilla/5.0 (X11; Linux aarch64) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) Chrome/120 Safari/537.36"
-)
+# Descriptive UA: Wikipedia rejects generic browser strings from CLI clients
+# with HTTP 429, while DuckDuckGo serves results normally.
+BROWSER_UA = "FRIDAY/1.0 (Termux assistant; local CLI)"
 DDG_URL = "https://html.duckduckgo.com/html/"
 WIKI_API = "https://en.wikipedia.org/w/api.php"
 MAX_FETCH_BYTES = 512_000
