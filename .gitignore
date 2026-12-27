@@ -6,6 +6,7 @@ venv/
 data/*.sqlite
 data/*.sqlite-*
 data/config.json
+data/*.log
 data/camera/
 llm.local/*.gguf
 llm.local/*.bin
