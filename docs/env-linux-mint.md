@@ -121,13 +121,17 @@ providers can be missing at once; swap to whichever one has a key with
   directory. `/dir` shows its absolute path and contents; `/workspace <path>`
   lists a subpath; `workspace_*` tools and `/shell` (after permission) work
   there.
-- **UI layout**: clean dark theme (`friday-dark`) with a centered **Fresh
-  Start** screen (blocky `FRIDAY` wordmark + composer) and an **Active
-  Conversation** screen (diagnostics log, live response, metrics, composer).
-  No option buttons/panels or menus — everything is a slash command, with
-  prefix autocomplete (`/he` → `/help`, Tab cycles/completes). At terminals
-  at least 100 columns wide a side panel shows a live RAM chart plus
-  device/service details; narrower screens hide it. Resize is automatic.
+- **UI layout**: true-black terminal theme (`friday-dark`) with sharp square
+  borders (no rounded edges) and a centered **Fresh Start** screen (blocky
+  `FRIDAY` wordmark + multi-line prompt box that starts at 3 lines and
+  auto-grows up to 8; Enter submits, Shift+Enter adds a newline) and an
+  **Active Conversation** screen (diagnostics log, live response, metrics,
+  composer). Fresh Start always starts a new chat and has no side panel;
+  old chats remain under `/history`. No option buttons/panels or menus —
+  everything is a slash command, with prefix autocomplete (`/he` → `/help`,
+  Tab cycles/completes). On Active Conversation at >= 100 columns a side panel
+  shows a live RAM chart plus device/service details; narrower screens hide
+  it. Text/layout adjust automatically to terminal width and height.
 - **Games vs AI**: `/games` lists 14 offline games (Tic-Tac-Toe, Connect Four,
   Reversi, Nim, Take 21, Rock Paper Scissors, Mastermind, Hangman, Wordle,
   Number Guess, Word Scramble, Dice Duel, Blackjack, Math Duel); start with

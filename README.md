@@ -43,15 +43,18 @@ SQLite on local storage.
 
 The TUI has two dark, command-driven screens:
 
-- **Fresh Start** — shown on launch with no active history and after `/new`
-  (or `/home`): a centered two-tone blocky `FRIDAY` wordmark, a shaded prompt
-  box with a cyan left accent and `Ask anything...` placeholder, a footer
-  line with workspace path + git branch and shortcuts.
+- **Fresh Start** — always shown on launch, and after `/new` or `/home`:
+  a centered two-tone blocky `FRIDAY` wordmark, a shaded multi-line prompt
+  box (minimum 3 lines, auto-grows up to 8 lines) with a cyan left accent
+  and `Ask anything...` placeholder, model metadata, workspace path + branch,
+  and shortcuts. Every time Fresh Start opens it begins a **new chat session**
+  (old chats stay in SQLite for `/history`), and the side panel is hidden so
+  Fresh Start has no side scroll and uses the full width.
 - **Active Conversation** — shown once a message is sent or a chat is resumed:
   a slim `FRIDAY Termux assistant build` header, the scrollable chat log
   (welcome diagnostics + Daily Brief on first entry), an inline live-response
-  area, runtime metrics (`Build · <model> · elapsed · tok/s`), the prompt
-  composer, and the `Build · <model> Friday` footer.
+  area, runtime metrics (`Build · <model> · elapsed · tok/s`), the auto-growing
+  prompt composer, and the `Build · <model> Friday` footer.
 
 Everything is a slash command — there are no option panels, menus or action
 buttons in chat. The only buttons are the three Permission Queue choices when
@@ -60,20 +63,25 @@ dependency check (explicit **Working** / **Not Working** lists with reasons
 and fix hints) → Daily Brief → live telemetry; optional failures are reported
 and never abort the app.
 
+The prompt box is multi-line: `Enter` submits, `Shift+Enter` adds a newline,
+and the box grows with wrapped text (3–8 lines). Wordmark, placeholders,
+status/hints and panel text adjust automatically to terminal width and
+height; borders are sharp, square, true-black terminal style (no rounded
+corners).
+
 **Slash autocomplete**: type `/` in either prompt to list every command;
 typing a prefix narrows it (e.g. `/he` → `/help`). `Tab`/`Shift+Tab` or
 `Up`/`Down` cycle matches, `Enter` runs an exact/unique-prefix command, and an
 ambiguous prefix explains the matching commands inline. `Ctrl+P` lists all
 commands in chat, `Shift+Tab` prints available personas and bots.
 
-On screens at least `ui.compact_width` (default 100) columns wide, a side
-panel appears beside the Fresh Start or Active Conversation screen with a
-**live RAM usage chart box** (bar +
+On the Active Conversation screen at least `ui.compact_width` (default 100)
+columns wide, a side panel appears with a **live RAM usage chart box** (bar +
 sparkline sampled from `/proc/meminfo` on every tick) and a device/services
 summary (OS, RAM, storage, provider/model, persona, voice, camera, caps, DB,
 knowledge, workspace, models, bots, queue). Below 100 columns the side panel
-is hidden and the chat uses the full width. The layout toggles automatically
-when the terminal is resized.
+is hidden and the chat uses the full width (Fresh Start never shows the side
+panel). The layout toggles automatically when the terminal is resized.
 
 `Ctrl+Q` quits, `Ctrl+L` clears the chat view (SQLite history is kept).
 
@@ -92,7 +100,7 @@ this device. All options are inline command output.
 | Games vs AI | `/games`, `/game [id] [move]`, `/move <move>`, `/resign` |
 | Bots | `/bots [classic\|automation]`, `/bot show <name>`, `/bot new <classic\|automation> <name> [every <minutes>] :: <instructions>`, `/bot run <name> [task]`, `/bot schedule <name> <minutes>`, `/bot delete <name>` |
 | Voice & camera | `/mute`, `/unmute`, `/speak`, `/listen`, `/cam` |
-| Session | `/capabilities`, `/new`, `/home`, `/help`, `/commands`, `/quit` |
+| Session | `/capabilities`, `/new`, `/home` (both start a new chat on Fresh Start), `/help`, `/commands`, `/quit` |
 
 `/set` keys: `temperature`, `context`, `max_tokens`, `low_ram`, `theme`,
 `compact_prompt`, `compact_tools`. Settings, theme, model and persona changes

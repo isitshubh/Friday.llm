@@ -126,30 +126,41 @@ Never commit model files, API keys, or the SQLite database.
   bounded minimax depth 3.
 - **UI** (`ui/app.py`, `ui/modals.py`, `ui/ramchart.py`, `ui/app.tcss`):
   dark command-driven TUI using the custom `friday-dark` theme (`ui.theme`)
-  with two screens. **Fresh Start** (`#fresh-screen`, shown on launch without
-  active history and after `/new` or `/home`) centers a two-tone blocky
-  `FRIDAY` wordmark (`fresh_wordmark_text`, responsive down to `FRIDAY`),
-  shaded composer (`#fresh-composer`/`#fresh-prompt`), cyan left accent and
-  `Ask anything...` placeholder, meta line (`Build · <model> Friday`), and
-  workspace path/hints. **Active** (`#active-screen`, after the first message
-  or when history resumes) shows `#conversation-header`, `#chat-log`, inline
-  `#live-response`, runtime metrics (`#runtime-metrics`), composer
-  (`#composer`/`#prompt` + `#composer-footer`). Welcome diagnostics
+  with two screens. **Fresh Start** (`#fresh-screen`, always shown on launch
+  and after `/new` or `/home`) starts a **new SQLite chat session** every time
+  it opens (old chats remain available via `/history`), and centers a
+  two-tone blocky `FRIDAY` wordmark (`fresh_wordmark_text(width, height)`,
+  responsive down to `FRIDAY` on short/narrow terminals), shaded multi-line
+  composer (`#fresh-composer`/`#fresh-prompt` is a `PromptArea(TextArea)`
+  with `height: auto`, min 3 / max 8 rows), cyan left accent and
+  `Ask anything...` placeholder (shortened on narrow screens), meta line
+  (`Build · <model> Friday`), and workspace path/hints. **Active**
+  (`#active-screen`, after the first message or when history resumes) shows
+  `#conversation-header`, `#chat-log`, inline `#live-response`, runtime metrics
+  (`#runtime-metrics`), composer (`#composer`/`#prompt` + `#composer-footer`).
+  The prompt is multi-line: `Enter` submits (`PromptArea.Submitted`),
+  `Shift+Enter`/`Ctrl+J` inserts a newline; it auto-grows with wrapped text.
+  Theme `friday-dark` is true-black with sharp square borders (no `round`
+  borders anywhere). Welcome diagnostics
   (`format_capabilities_text`: numbered cyan features, amber "Not available
   ... reported in /deps", terracotta "Honest caveat:", purple "Important
   security note") plus Dependency Check and Daily Brief are logged only on
   transition/startup active, not on Fresh Start. No option panels, menus,
   modals or action buttons exist; only the three Permission Queue buttons
   (`#perm-once`, `#perm-session`, `#perm-deny`) are present. Prefix
-  autocomplete on both inputs (`COMMAND_SPECS`, `#fresh-suggestions`/
+  autocomplete on both prompts (`COMMAND_SPECS`, `#fresh-suggestions`/
   `#cmd-suggestions`) lists matches for `/prefix` (compact wrapping list for
   broad prefixes like `/`), cycles/completes on Tab/Shift+Tab/arrows, and
   reports ambiguous prefixes inline; `Ctrl+P` logs `HELP_TEXT`, `Shift+Tab`
-  logs personas/bots. At >= `ui.compact_width` (default 100) a side panel
-  (`#side-panel`) shows the live `RamChart` above `#device-details`; narrower
-  widths add `compact` to `#body` and hide the side panel. Layout updates on
-  resize. Startup order = runtime/db → history → knowledge rescan → deps
-  check → Daily Brief → first screen; `startup_done` becomes True for tests.
+  logs personas/bots. The side panel (`#side-panel` with live `RamChart` above
+  `#device-details`) is shown only on Active Conversation at >=
+  `ui.compact_width` (default 100); Fresh Start is always full-width with no
+  side panel/scroll, and narrower widths add `compact` to `#body` and hide the
+  side panel. Layout updates on resize and adjusts wordmark, placeholder,
+  header/status text to available width/height. Startup order = runtime/db →
+  new session (if persisted session has messages) → knowledge rescan → deps
+  check → Daily Brief → Fresh Start; welcome diagnostics log on first Active
+  transition; `startup_done` becomes True for tests.
   Slash commands include `/new`, `/models`, `/model`, `/restart`, `/persona`,
   `/settings`, `/set`, `/theme`, `/history`, `/dir`/`/workspace`, `/shell`,
   `/python`, `/search`, `/remember`, `/open`, `/download`, `/web`, `/fetch`,

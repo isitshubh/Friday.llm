@@ -38,19 +38,25 @@ def highlighted_text(text: str, base_style: str = "#c9d1d9") -> Text:
     return out
 
 
-def fresh_wordmark_text(width: int = 100) -> Text:
+def fresh_wordmark_text(width: int = 100, height: int | None = None) -> Text:
     """Centered blocky pixel wordmark 'FRIDAY', gray first half -> bright white.
 
-    Scales from wide double-block art down to compact ASCII so it always fits.
+    Scales from wide double-block art down to compact ASCII so it always fits
+    both the available width and (when given) terminal height.
     """
     width = max(8, int(width))
-    if width >= 72:
+    if height is not None and int(height) < 15:
+        # Very short terminal: keep a single compact centered line.
+        t = Text(justify="center")
+        t.append("FRI", style="bold #6b7280")
+        t.append("DAY", style="bold #f8fafc")
+        return t
+    tiny = height is not None and int(height) < 21
+    if width >= 72 and not tiny:
         wide = True
-        letter_w = 5
     else:
         wide = False
-        letter_w = 5
-    if width >= 36:
+    if width >= 36 and not tiny:
         parts: list[list[str]] = []
         for ch in "FRIDAY":
             glyph = BLOCK_GLYPHS[ch]

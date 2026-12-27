@@ -166,26 +166,21 @@ async def test_ui_wide_startup_command_only_layout_and_live_ram_chart(seeded, to
         # clean dark theme
         assert app.theme == "friday-dark"
 
-        # wide layout: side panel with live RAM chart visible beside Fresh Start
+        # Fresh Start is focused full-width: no side panel / side scroll.
         assert app._compact is False
         assert "wide" in app.body.classes
-        assert app.side_panel.display is True
-        assert app.ram_chart.display is True
-        chart_text = rendered(app.ram_chart)
-        assert "RAM" in chart_text
-        info = app.runtime.telemetry.info
-        if info.ram_total_mb is not None:
-            assert app.ram_chart.samples, "RAM chart should have a live sample"
-            assert "GB" in chart_text and ("█" in chart_text or "░" in chart_text)
-        assert app.fresh_screen.region.right <= app.side_panel.region.x
+        assert "no-side" in app.body.classes
+        assert app.side_panel.display is False
+        assert app.fresh_screen.region.width == app.size.width
+        # Expanded multi-line prompt box (min-height 3, auto-grows).
+        assert app.fresh_prompt.region.height >= 3
+        assert app.fresh_composer.region.height >= 5
         for widget, label in (
             (app.fresh_logo, "fresh logo"),
             (app.fresh_composer, "fresh composer"),
             (app.fresh_prompt, "fresh prompt"),
             (app.fresh_path, "fresh path"),
             (app.fresh_hints, "fresh hints"),
-            (app.side_panel, "side panel"),
-            (app.ram_chart, "ram chart"),
         ):
             assert_inside(widget.region, app.size, label)
 
@@ -195,6 +190,16 @@ async def test_ui_wide_startup_command_only_layout_and_live_ram_chart(seeded, to
         assert app._fresh is False
         assert app.fresh_screen.display is False and app.active_screen.display is True
         assert app.focused is app.prompt and app.input is app.prompt
+        # Active Conversation at >=100 cols reveals the side panel + live RAM chart.
+        assert app.side_panel.display is True and app.ram_chart.display is True
+        assert "no-side" not in app.body.classes
+        assert app.fresh_screen.region.right <= app.side_panel.region.x
+        chart_text = rendered(app.ram_chart)
+        assert "RAM" in chart_text
+        info = app.runtime.telemetry.info
+        if info.ram_total_mb is not None:
+            assert app.ram_chart.samples, "RAM chart should have a live sample"
+            assert "GB" in chart_text and ("█" in chart_text or "░" in chart_text)
         log = flat_log(app)
 
         # Screen 2 diagnostics: numbered features + amber missing list + caveat + security note
@@ -261,7 +266,7 @@ async def test_ui_wide_startup_command_only_layout_and_live_ram_chart(seeded, to
             (app.ram_chart, "ram chart"),
         ):
             assert_inside(widget.region, app.size, label)
-        assert app.prompt.region.height == 1
+        assert app.prompt.region.height >= 3
         assert app.input.disabled is False
 
 
@@ -734,7 +739,9 @@ async def test_ui_resize_toggles_side_panel_and_ram_chart(paths, tool_free_path)
     app = make_app(paths)
     async with app.run_test(size=(120, 36)) as pilot:
         await start(app, pilot)
-        assert app._compact is False and app.side_panel.display is True
+        # Fresh Start has no side panel at any width.
+        assert app._compact is False
+        assert app.side_panel.display is False
         assert app.fresh_hints.display is True
         assert "shift+tab" in rendered(app.fresh_hints)
 
@@ -761,36 +768,59 @@ async def test_ui_resize_toggles_side_panel_and_ram_chart(paths, tool_free_path)
         await pilot.resize_terminal(190, 40)
         await wait_for(lambda: not app._compact and app.size.width == 190, pilot, msg="resize 190")
         await pilot.pause(0.05)
-        assert app.side_panel.display is True and app.fresh_hints.display is True
-        assert app.ram_chart.display is True
-        assert app.fresh_screen.region.right <= app.side_panel.region.x
+        assert app.side_panel.display is False and app.fresh_hints.display is True
+        assert app.fresh_screen.region.width == app.size.width
         for widget, label in (
             (app.fresh_logo, "logo 190"),
             (app.fresh_composer, "composer 190"),
-            (app.side_panel, "side 190"),
-            (app.ram_chart, "ram 190"),
             (app.fresh_path, "path 190"),
             (app.fresh_hints, "hints 190"),
         ):
             assert_inside(widget.region, app.size, label)
 
-        # Exactly at compact_width (100) wide layout + side panel is shown.
+        # Exactly at compact_width (100): Fresh Start is still full-width.
         await pilot.resize_terminal(100, 30)
         await wait_for(lambda: app.size.width == 100 and not app._compact, pilot, msg="resize 100")
         await pilot.pause(0.05)
-        assert app.side_panel.display is True
-        assert app.fresh_screen.region.right <= app.side_panel.region.x
-        assert app.ram_chart.region.width > 0 and app.ram_chart.region.height > 0
+        assert app.side_panel.display is False
+
+        # Becoming Active at >=100 shows the side panel + live RAM chart.
         await submit(app, pilot, "/help")
         await wait_for(lambda: "Slash commands" in flat_log(app), pilot, msg="active at 100")
         await pilot.pause(0.05)
+        assert app.side_panel.display is True
         assert app.chat_log.region.right <= app.side_panel.region.x
+        assert app.ram_chart.region.width > 0 and app.ram_chart.region.height > 0
+        assert app.ram_chart.samples
         for widget, label in (
             (app.chat_log, "chat 100"),
             (app.runtime_metrics, "metrics 100"),
             (app.prompt, "prompt 100"),
+            (app.side_panel, "side 100"),
+            (app.ram_chart, "ram 100"),
         ):
             assert_inside(widget.region, app.size, label)
+
+        # Resizing Active below compact_width hides it again; wide restores it.
+        await pilot.resize_terminal(80, 30)
+        await wait_for(lambda: app._compact and app.size.width == 80, pilot, msg="active resize 80")
+        await pilot.pause(0.05)
+        assert app.side_panel.display is False
+        assert_inside(app.chat_log.region, app.size, "chat 80")
+        await pilot.resize_terminal(190, 40)
+        await wait_for(lambda: not app._compact and app.size.width == 190, pilot, msg="active resize 190")
+        await pilot.pause(0.05)
+        assert app.side_panel.display is True
+        assert app.chat_log.region.right <= app.side_panel.region.x
+        assert_inside(app.side_panel.region, app.size, "side 190")
+        assert_inside(app.ram_chart.region, app.size, "ram 190")
+
+        # /new returns to Fresh Start and hides the side panel again.
+        await submit(app, pilot, "/new")
+        await wait_for(lambda: app._fresh and app.fresh_screen.display, pilot, msg="/new at 190")
+        await pilot.pause(0.05)
+        assert app.side_panel.display is False
+        assert app.fresh_screen.region.width == app.size.width
 
 
 # ------------------------------------------------------------------ config failure resilience
@@ -826,15 +856,21 @@ async def test_ui_home_returns_fresh_start_no_option_screen(seeded, tool_free_pa
         await submit(app, pilot, "hello there")
         await wait_for(lambda: not app.busy and "FRIDAY:" in flat_log(app), pilot, msg="chat before /home")
         assert app._fresh is False and app.active_screen.display is True
-        count = len(app.chat_log.lines)
+        old_session = app.session_id
+        old_messages = app.db.recent_messages(old_session, limit=10)
+        assert old_messages
         await submit(app, pilot, "/home")
         await wait_for(
             lambda: app._fresh and app.fresh_screen.display and not app.active_screen.display,
             pilot,
             msg="/home returns Fresh Start",
         )
+        # Every Fresh Start is a brand-new chat: new session, cleared view.
         assert app.focused is app.fresh_prompt
-        assert len(app.chat_log.lines) == count  # conversation log stays in memory
+        assert app.session_id != old_session
+        assert flat_log(app) == ""
+        assert app.side_panel.display is False
+        assert app.db.recent_messages(old_session, limit=10)  # old chat preserved in SQLite
         assert len(app.query(".dialog")) == 0
 
 
@@ -1355,7 +1391,7 @@ async def test_ui_hints_shortcuts_agents_commands_and_modal_styles(seeded, tool_
         assert "Games vs AI" in log and "14 local games" in log
 
 
-async def test_ui_existing_history_launches_active_with_diagnostics(seeded, tool_free_path):
+async def test_ui_existing_history_opens_fresh_new_chat_and_history_resumes(seeded, tool_free_path):
     # Seed a message into the initial session before launching the TUI.
     from friday.runtime import Runtime
 
@@ -1367,19 +1403,113 @@ async def test_ui_existing_history_launches_active_with_diagnostics(seeded, tool
         "voice": {"muted": True},
     }
     rt = Runtime(root=str(seeded.root), config_overrides=base)
-    rt.db.add_message(rt.session_id, "user", "remember the blue robot")
-    rt.db.add_message(rt.session_id, "assistant", "Blue robot remembered.")
+    old_session = rt.session_id
+    rt.db.add_message(old_session, "user", "remember the blue robot")
+    rt.db.add_message(old_session, "assistant", "Blue robot remembered.")
     await rt.aclose()
 
     app = make_app(seeded)
     async with app.run_test(size=(120, 36)) as pilot:
         await start(app, pilot)
         await pilot.pause(0.05)
-        log = flat_log(app)
-        assert "remember the blue robot" in log and "Blue robot remembered." in log
-        assert "Restored 2 message(s)" in log
-        assert "What FRIDAY can really do" in log
-        assert "Dependency Check" in log and "Daily Brief:" in log
+        # Launch always opens Fresh Start as a new chat; old history is not auto-loaded.
+        assert app._fresh is True and app.fresh_screen.display is True
+        assert app.active_screen.display is False
+        assert app.session_id != old_session
+        assert flat_log(app) == ""
+        assert app.side_panel.display is False
+        assert app.focused is app.fresh_prompt
+        assert "remember the blue robot" not in flat_log(app)
+
+        # /history lists the saved chat; resuming restores it on Active screen.
+        await submit(app, pilot, "/history")
+        await wait_for(lambda: old_session in flat_log(app), pilot, msg="/history lists old")
+        listed_log = flat_log(app)
         assert app._fresh is False and app.active_screen.display is True
-        assert app.fresh_screen.display is False
+        assert "What FRIDAY can really do" in listed_log
+        assert "Dependency Check" in listed_log and "Daily Brief:" in listed_log
+        assert app.side_panel.display is True
+
+        await submit(app, pilot, f"/history {old_session}")
+        await wait_for(lambda: "Restored 2 message(s)" in flat_log(app), pilot, msg="resume old")
+        log = flat_log(app)
+        assert app._fresh is False and app.session_id == old_session
+        assert app.active_screen.display is True
+        assert "remember the blue robot" in log and "Blue robot remembered." in log
+        assert "Resumed session" in log
         assert app.focused is app.prompt
+
+
+# ------------------------------------------------- prompt box + terminal UI polish
+async def test_ui_prompt_auto_expands_multiline_and_terminal_dark_styles(seeded, tool_free_path):
+    from pathlib import Path as _Path
+
+    css = (_Path(__file__).resolve().parent.parent / "friday" / "ui" / "app.tcss").read_text()
+    assert "border: round" not in css and "border: tall" not in css
+    assert "background: #000000" in css
+    assert "min-height: 3" in css and "max-height: 8" in css
+
+    app = make_app(seeded)
+    async with app.run_test(size=(120, 36)) as pilot:
+        await start(app, pilot)
+        # Expanded empty prompt box; grows with multi-line/wrapped content, then shrinks.
+        start_h = app.fresh_prompt.region.height
+        assert start_h == 3
+        app.fresh_prompt.value = "one\ntwo\nthree\nfour"
+        await pilot.pause(0.1)
+        grown = app.fresh_prompt.region.height
+        assert grown >= 4 and grown > start_h
+        app.fresh_prompt.value = "word " * 400
+        await pilot.pause(0.1)
+        assert app.fresh_prompt.region.height == 8
+        assert_inside(app.fresh_prompt.region, app.size, "grown fresh prompt")
+        assert_inside(app.fresh_composer.region, app.size, "grown fresh composer")
+        app.fresh_prompt.value = ""
+        await pilot.pause(0.1)
+        assert app.fresh_prompt.region.height == 3
+
+        # Shift+Enter inserts a newline; Enter submits.
+        app.fresh_prompt.focus()
+        app.fresh_prompt.value = "/he"
+        await pilot.pause(0.05)
+        await pilot.press("tab")
+        await pilot.pause(0.03)
+        assert app.fresh_prompt.value == "/help "
+        app.fresh_prompt.value = "/help"
+        await pilot.pause(0.03)
+        await pilot.press("shift+enter")
+        await pilot.pause(0.05)
+        assert app.fresh_prompt.value == "/help\n"
+        app.fresh_prompt.value = "/help"
+        await pilot.pause(0.03)
+        await pilot.press("enter")
+        await wait_for(lambda: "Slash commands" in flat_log(app), pilot, msg="enter submits TextArea")
+        # Active prompt also auto-grows.
+        base_h = app.prompt.region.height
+        assert base_h >= 3
+        app.prompt.value = "line1\nline2\nline3\nline4"
+        await pilot.pause(0.1)
+        assert app.prompt.region.height > base_h
+        assert_inside(app.composer.region, app.size, "grown active composer")
+
+
+async def test_ui_fresh_start_adapts_to_short_and_narrow_terminals(seeded, tool_free_path):
+    app = make_app(seeded)
+    async with app.run_test(size=(20, 16)) as pilot:
+        await start(app, pilot)
+        logo = app.fresh_logo.render().plain.strip()
+        assert logo == "FRIDAY"
+        assert app.fresh_prompt.placeholder == "Ask anything..."
+        assert_inside(app.fresh_logo.region, app.size, "tiny logo")
+        assert_inside(app.fresh_composer.region, app.size, "tiny composer")
+        assert_inside(app.fresh_prompt.region, app.size, "tiny prompt")
+        assert_inside(app.fresh_hints.region, app.size, "tiny hints")
+        assert app.side_panel.display is False
+
+    app2 = make_app(seeded)
+    async with app2.run_test(size=(60, 20)) as pilot:
+        await start(app2, pilot)
+        # Short terminal uses compact 3-line logo instead of the 5-line block art.
+        assert len(app2.fresh_logo.render().plain.strip().splitlines()) <= 3
+        assert_inside(app2.fresh_logo.region, app2.size, "short logo")
+        assert_inside(app2.fresh_prompt.region, app2.size, "short prompt")

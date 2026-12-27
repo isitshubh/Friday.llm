@@ -15,8 +15,9 @@ from textual import events, on
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Container, Horizontal, Vertical, VerticalScroll
+from textual.message import Message
 from textual.theme import Theme
-from textual.widgets import Button, Input, RichLog, Static
+from textual.widgets import Button, RichLog, Static, TextArea
 
 from ..brief import build_daily_brief, count_workspace_files
 from ..config import PROVIDER_NAMES, active_persona, active_provider
@@ -41,19 +42,75 @@ from .ramchart import RamChart
 
 FRIDAY_THEME = Theme(
     name="friday-dark",
-    primary="#7aa2f7",
+    primary="#7dcfff",
     secondary="#bb9af7",
     accent="#7dcfff",
     warning="#e0af68",
     error="#f7768e",
     success="#9ece6a",
-    foreground="#c0caf5",
-    background="#0f1117",
-    surface="#13161f",
-    panel="#181c27",
-    boost="#212636",
+    foreground="#e6edf3",
+    background="#000000",
+    surface="#0b0d10",
+    panel="#0e1116",
+    boost="#161b22",
     dark=True,
 )
+
+
+class PromptArea(TextArea):
+    """Auto-growing multi-line prompt with Input-like ``value`` access.
+
+    Enter submits to the app (Shift+Enter / Ctrl+J insert a newline). Textual's
+    TextArea ``height: auto`` support makes the box expand with wrapped text up
+    to the CSS max-height, then scroll internally.
+    """
+
+    class Submitted(Message):
+        def __init__(self, prompt: "PromptArea") -> None:
+            self.prompt = prompt
+            super().__init__()
+
+    def __init__(self, *, placeholder: str = "", id: str | None = None) -> None:
+        super().__init__(
+            "",
+            id=id,
+            placeholder=placeholder,
+            soft_wrap=True,
+            show_line_numbers=False,
+            highlight_cursor_line=False,
+            tab_behavior="focus",
+            compact=True,
+        )
+
+    @property
+    def value(self) -> str:
+        return self.text
+
+    @value.setter
+    def value(self, text: str) -> None:
+        self.load_text(text or "")
+        self.cursor_to_end()
+
+    def cursor_to_end(self) -> None:
+        try:
+            row = self.document.line_count - 1
+            col = len(self.document.get_line(row))
+        except Exception:
+            row, col = 0, 0
+        self.move_cursor((row, col))
+
+    async def _on_key(self, event: events.Key) -> None:
+        if event.key == "enter":
+            event.stop()
+            event.prevent_default()
+            self.post_message(self.Submitted(self))
+            return
+        if event.key in ("shift+enter", "ctrl+j"):
+            event.stop()
+            event.prevent_default()
+            self.insert("\n")
+            return
+        await super()._on_key(event)
 
 PERM_BUTTONS: list[tuple[str, str, str]] = [
     ("perm-once", "Approve Once", "once"),
@@ -64,7 +121,7 @@ PERM_DECISIONS: dict[str, str] = {bid: decision for bid, _label, decision in PER
 
 HELP_TEXT = """Slash commands — all options are /commands (no option panels):
 Chat & history
-  /new                         fresh chat + Fresh Start screen (old chats stay in SQLite)
+  /new                         new chat + Fresh Start screen (old chats stay in SQLite)
   /history [n|session_id]      list saved chats, or resume one by number/id
   /clear                       clear the chat view (SQLite history is kept)
 Models, server & settings
@@ -109,18 +166,19 @@ Tools, voice & camera
 Session
   /capabilities                what FRIDAY can really do on this device
   /commands  /help             list every slash command here in chat
-  /home                        return to the centered Fresh Start screen
+  /home                        new chat + Fresh Start screen (same as /new)
   /quit  /exit                 quit FRIDAY
+Multi-line prompt: auto-grows up to 8 lines; Enter submits, Shift+Enter adds a newline.
 Prefix autocomplete: type /he to see /help; Tab completes, Enter submits.
 Ask naturally in chat too — FRIDAY can call workspace, knowledge, web, bots, shell/python tools;
 sensitive actions enter the Permission Queue automatically (Approve Once / Always Allow for Session / Deny)."""
 
 # (command, description) used by prefix autocomplete and the ctrl+p shortcut.
 COMMAND_SPECS: list[tuple[str, str]] = [
-    ("/new", "fresh chat + Fresh Start screen"),
+    ("/new", "new chat + Fresh Start screen"),
     ("/history", "list saved chats or resume one"),
     ("/clear", "clear chat view (SQLite kept)"),
-    ("/home", "return to Fresh Start screen"),
+    ("/home", "new chat + Fresh Start screen"),
     ("/help", "list every slash command"),
     ("/commands", "list every slash command"),
     ("/capabilities", "what FRIDAY can really do"),
@@ -229,7 +287,7 @@ class FridayApp(App):
         self._welcome_logged = False
         self._local_started_note = ""
         self._startup_errors: list[str] = []
-        self._active_input: Input | None = None
+        self._active_input: PromptArea | None = None
         self._suggest_matches: list[tuple[str, str]] = []
         self._suggest_prefix = ""
         self._suggest_index = -1
@@ -240,7 +298,7 @@ class FridayApp(App):
         self._gen_seconds = 0.0
 
     @property
-    def input(self) -> Input:
+    def input(self) -> PromptArea:
         """Currently focused prompt widget (Fresh Start or Active screen)."""
         if self._active_input is None:
             raise RuntimeError("prompt widget is not mounted yet")
@@ -256,10 +314,9 @@ class FridayApp(App):
                         with Vertical(id="fresh-center"):
                             yield Static(id="fresh-logo")
                             with Vertical(id="fresh-composer"):
-                                yield Input(
+                                yield PromptArea(
                                     placeholder='Ask anything... "What is the tech stack of this project"',
                                     id="fresh-prompt",
-                                    compact=True,
                                 )
                                 yield Static(id="fresh-meta")
                             with Horizontal(id="fresh-status"):
@@ -281,10 +338,9 @@ class FridayApp(App):
                         yield Static(id="cmd-suggestions")
                         yield Static(id="runtime-metrics")
                         with Vertical(id="composer"):
-                            yield Input(
+                            yield PromptArea(
                                 placeholder="type a message or /command...",
                                 id="prompt",
-                                compact=True,
                             )
                             yield Static(id="composer-footer")
                 with Vertical(id="side-panel"):
@@ -306,7 +362,7 @@ class FridayApp(App):
         self.fresh_center = self.query_one("#fresh-center", Vertical)
         self.fresh_logo = self.query_one("#fresh-logo", Static)
         self.fresh_composer = self.query_one("#fresh-composer", Vertical)
-        self.fresh_prompt = self.query_one("#fresh-prompt", Input)
+        self.fresh_prompt = self.query_one("#fresh-prompt", PromptArea)
         self.fresh_meta = self.query_one("#fresh-meta", Static)
         self.fresh_status = self.query_one("#fresh-status", Horizontal)
         self.fresh_path = self.query_one("#fresh-path", Static)
@@ -319,7 +375,7 @@ class FridayApp(App):
         self.cmd_suggestions = self.query_one("#cmd-suggestions", Static)
         self.runtime_metrics = self.query_one("#runtime-metrics", Static)
         self.composer = self.query_one("#composer", Vertical)
-        self.prompt = self.query_one("#prompt", Input)
+        self.prompt = self.query_one("#prompt", PromptArea)
         self.composer_footer = self.query_one("#composer-footer", Static)
         self.side_panel = self.query_one("#side-panel", Vertical)
         self.ram_chart = self.query_one("#ram-chart", RamChart)
@@ -339,14 +395,18 @@ class FridayApp(App):
         self.permission_panel.display = False
         self.fresh_suggestions.display = False
         self.cmd_suggestions.display = False
+        # Fresh Start always opens a new chat. Old conversations stay in SQLite
+        # and can be resumed explicitly with /history.
+        if bool(self.db.recent_messages(self.session_id, limit=1)):
+            sid = self.db.new_session()
+            self.runtime.set_session(sid)
+            self.session_id = sid
+        self.games.reset()
+        self._welcome_logged = False
+        self._startup_errors = []
         self._refresh_layout_state()
         self._apply_layout(self.size.width, self.size.height)
-        has_history = bool(self.db.recent_messages(self.session_id, limit=1))
-        if has_history:
-            self._load_history_to_log()
-            self._show_active(focus=False, welcome=False)
-        else:
-            self._show_fresh(focus=False)
+        self._show_fresh(focus=False)
 
         # ---- startup sequence (runs on every launch; never aborts) ----------
         if self.cfg.get("_config_error"):
@@ -368,12 +428,8 @@ class FridayApp(App):
             self._startup_error(self.runtime._llama_error)
         self.deps_report = await check_dependencies(self.paths, self.cfg, self.router)
         self.brief = build_daily_brief(self.db, self.paths, self.cfg, mark_seen=True)
-        if has_history:
-            self._log_welcome_diagnostics()
-        elif self._fresh:
-            # Hide the empty chat stream on Fresh Start; errors above surface once we
-            # transition to the Active Conversation screen.
-            pass
+        # Startup errors stay buffered on Fresh Start and surface on the first
+        # transition to the Active Conversation screen.
 
         self._mounted = True
         self._last_bot_check = time.monotonic()
@@ -399,9 +455,16 @@ class FridayApp(App):
             self._apply_layout(event.size.width, event.size.height)
 
     def _refresh_layout_state(self) -> None:
+        room = self._main_width()
+        if room >= 34:
+            label = "FRIDAY Termux assistant build "
+        elif room >= 14:
+            label = "FRIDAY assistant "
+        else:
+            label = "FRIDAY "
         self.conversation_header.update(
             Text.assemble(
-                ("FRIDAY Termux assistant build ", "bold #f8fafc"),
+                (label, "bold #f8fafc"),
                 ("+", "bold #6b7280"),
             )
         )
@@ -409,7 +472,14 @@ class FridayApp(App):
     # -------------------------------------------------------------------- layout
     def _main_width(self, width: int | None = None) -> int:
         total = self.size.width if width is None else width
-        return total - (0 if self._compact else 38)
+        panel = 0 if (self._compact or self._fresh) else 38
+        return total - panel
+
+    def _side_panel_visible(self, width: int | None = None) -> bool:
+        total = self.size.width if width is None else width
+        compact_width = int(self.cfg.get("ui", {}).get("compact_width", 100))
+        # Fresh Start stays a focused full-width screen: no side panel/scroll.
+        return total >= compact_width and not self._fresh
 
     def _apply_layout(self, width: int, height: int) -> None:
         if not self._widgets_ready:
@@ -422,19 +492,27 @@ class FridayApp(App):
         self.root_container.set_class(not compact, "wide")
         self.body.set_class(compact, "compact")
         self.body.set_class(not compact, "wide")
-        self.side_panel.display = not compact
+        show_side = self._side_panel_visible(width)
+        was_side_visible = self.side_panel.display
+        self.side_panel.display = show_side
+        self.body.set_class(not show_side, "no-side")
         if self.perm_buttons:
             self.perm_buttons[1].label = "Always Allow" if compact else "Always Allow for Session"
         if self.perm_buttons_bar is not None:
             self.perm_buttons_bar.set_class(width < 44, "narrow")
-        self._update_fresh_logo(width)
+        # Prompt placeholder shortens automatically on narrow screens.
+        full_placeholder = 'Ask anything... "What is the tech stack of this project"'
+        short_placeholder = "Ask anything..."
+        self.fresh_prompt.placeholder = full_placeholder if self._main_width(width) >= 60 else short_placeholder
+        self._update_fresh_logo(width, height)
         self._update_fresh_status(width)
-        if not compact and (was_compact or not self._mounted):
+        if show_side and (was_compact or not was_side_visible):
             try:
                 self.runtime.telemetry.refresh_ram()
                 self._sample_ram()
             except Exception:
                 pass
+        self._refresh_layout_state()
         self._refresh_status()
         self._sync_permission_panel()
 
@@ -445,9 +523,7 @@ class FridayApp(App):
         self._active_input = self.fresh_prompt
         self._clear_suggestions()
         if self._widgets_ready:
-            self._update_fresh_logo()
-            self._update_fresh_status()
-            self._refresh_status()
+            self._apply_layout(self.size.width, self.size.height)
         if focus and self._widgets_ready and not self._perm_active and not self.fresh_prompt.disabled:
             self.fresh_prompt.focus()
 
@@ -459,8 +535,7 @@ class FridayApp(App):
         self._active_input = self.prompt
         self._clear_suggestions()
         if self._widgets_ready:
-            self._refresh_layout_state()
-            self._refresh_status()
+            self._apply_layout(self.size.width, self.size.height)
             if welcome and not self._welcome_logged:
                 self._log_welcome_diagnostics()
         if focus and self._widgets_ready and not self._perm_active and not self.prompt.disabled:
@@ -518,11 +593,12 @@ class FridayApp(App):
         model = model or "unset"
         return model if len(model) <= limit else model[: max(1, limit - 1)] + "…"
 
-    def _update_fresh_logo(self, width: int | None = None) -> None:
+    def _update_fresh_logo(self, width: int | None = None, height: int | None = None) -> None:
         if not hasattr(self, "fresh_logo"):
             return
-        available = max(14, self._main_width(width) - 2)
-        self.fresh_logo.update(fresh_wordmark_text(available))
+        available = max(8, self._main_width(width) - 2)
+        row_count = self.size.height if height is None else height
+        self.fresh_logo.update(fresh_wordmark_text(available, height=row_count))
 
     def _git_branch(self) -> str:
         here = Path.cwd().resolve()
@@ -559,7 +635,7 @@ class FridayApp(App):
         if not hasattr(self, "fresh_path"):
             return
         total = self.size.width if width is None else width
-        avail = max(10, self._main_width(total) - 4)
+        avail = max(6, self._main_width(total) - 4)
         path = self._cwd_git_label()
         if avail >= 72:
             hints = "shift+tab agents   ctrl+p commands"
@@ -570,7 +646,9 @@ class FridayApp(App):
         else:
             hints = "ctrl+p cmds"
         room = max(4, avail - len(hints) - 2)
-        if len(path) > room:
+        if avail < 22:
+            path = ""
+        elif len(path) > room:
             path = path[: max(1, room - 1)] + "…"
         self.fresh_path.update(Text(path, style="#6b7280"))
         h = Text()
@@ -698,7 +776,8 @@ class FridayApp(App):
         self._log_system(f"tool → {name} {rendered}")
 
     def _show_home_banner(self) -> None:
-        self._show_fresh(focus=True)
+        """Compatibility alias: /home also starts a fresh new chat."""
+        self._new_chat()
 
     def _log_deps_report(self) -> None:
         report = self.deps_report
@@ -882,10 +961,10 @@ class FridayApp(App):
         self._sync_permission_panel()
 
     # ------------------------------------------------------- slash autocomplete
-    def _suggestion_widget(self, widget: Input) -> Static:
+    def _suggestion_widget(self, widget: PromptArea) -> Static:
         return self.fresh_suggestions if widget.id == "fresh-prompt" else self.cmd_suggestions
 
-    def _hide_suggestions_for(self, widget: Input) -> None:
+    def _hide_suggestions_for(self, widget: PromptArea) -> None:
         target = self._suggestion_widget(widget)
         target.update("")
         target.display = False
@@ -903,7 +982,7 @@ class FridayApp(App):
 
     def _render_suggestions(
         self,
-        widget: Input,
+        widget: PromptArea,
         prefix: str,
         matches: list[tuple[str, str]],
         selected: int = -1,
@@ -943,7 +1022,7 @@ class FridayApp(App):
         target.update(t)
         target.display = True
 
-    def _update_suggestions(self, widget: Input, value: str) -> None:
+    def _update_suggestions(self, widget: PromptArea, value: str) -> None:
         if not self._widgets_ready or widget is not self._active_input:
             return
         token = value.strip().lower()
@@ -959,21 +1038,23 @@ class FridayApp(App):
             self._suggest_index = -1
             self._hide_suggestions_for(widget)
 
-    @on(Input.Changed)
-    def _on_input_changed(self, event: Input.Changed) -> None:
+    @on(TextArea.Changed)
+    def _on_input_changed(self, event: TextArea.Changed) -> None:
         if not self._widgets_ready or self._completing:
             return
-        if event.input not in (self.fresh_prompt, self.prompt):
+        widget = event.text_area
+        if widget not in (self.fresh_prompt, self.prompt):
             return
-        if event.input is not self._active_input:
-            self._hide_suggestions_for(event.input)
+        if widget is not self._active_input:
+            self._hide_suggestions_for(widget)
             return
+        value = widget.text
         if self._suggest_completed_value is not None:
             pending = self._suggest_completed_value
             self._suggest_completed_value = None
-            if event.value == pending:
+            if value == pending:
                 return
-        self._update_suggestions(event.input, event.value)
+        self._update_suggestions(widget, value)
 
     def _cycle_suggestion(self, delta: int) -> bool:
         if not self._widgets_ready:
@@ -1001,7 +1082,7 @@ class FridayApp(App):
             new_value = cmd + " "
             self._suggest_completed_value = new_value
             widget.value = new_value
-            widget.cursor_position = len(widget.value)
+            widget.cursor_to_end()
         finally:
             self._completing = False
         self._render_suggestions(widget, self._suggest_prefix, matches, idx)
@@ -1108,7 +1189,7 @@ class FridayApp(App):
                         "Press Tab to complete."
                     )
                     self.input.value = text
-                    self.input.cursor_position = len(text)
+                    self.input.cursor_to_end()
                     self._suggest_matches = [(cmd, desc) for cmd, desc in COMMAND_SPECS if cmd.startswith(token)]
                     self._suggest_prefix = token
                     self._suggest_index = -1
@@ -1123,12 +1204,12 @@ class FridayApp(App):
         else:
             self.run_worker(self._run_turn(text), group="turn")
 
-    @on(Input.Submitted)
-    def _on_prompt_submitted(self, event: Input.Submitted) -> None:
-        if event.input not in (self.fresh_prompt, self.prompt):
+    @on(PromptArea.Submitted)
+    def _on_prompt_submitted(self, event: PromptArea.Submitted) -> None:
+        if event.prompt not in (self.fresh_prompt, self.prompt):
             return
         event.stop()
-        if event.input is not self._active_input:
+        if event.prompt is not self._active_input:
             return
         self._submit_prompt()
 
@@ -1239,7 +1320,7 @@ class FridayApp(App):
             elif cmd in ("capabilities", "cap"):
                 self._log_capabilities()
             elif cmd == "home":
-                self._show_home_banner()
+                self._new_chat()
             elif cmd == "games":
                 self._log_block("Games vs AI", self.games.list_text())
             elif cmd == "game":
@@ -1700,6 +1781,7 @@ class FridayApp(App):
         self._refresh_device_panel()
 
     def _new_chat(self) -> None:
+        """Start a brand-new SQLite chat and show the Fresh Start screen."""
         sid = self.db.new_session()
         self.runtime.set_session(sid)
         self.session_id = sid
@@ -1708,12 +1790,12 @@ class FridayApp(App):
         self.games.reset()
         self._welcome_logged = False
         self._local_started_note = ""
-        self._startup_errors: list[str] = []
+        self._startup_errors = []
         self._gen_chars = 0
         self._gen_seconds = 0.0
         self._session_started = time.monotonic()
-        self._show_fresh(focus=True)
         self._refresh_device_panel()
+        self._show_fresh(focus=True)
 
     # ---------------------------------------------------------------- workspace
     async def _cmd_dir(self, rest: str) -> None:
