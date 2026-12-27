@@ -127,6 +127,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "llm_max_tokens": 600,
         "temperature": 0.4,
         "compact_prompt": "auto",  # "auto" | true | false — short prompt for tiny local GGUF models
+        "compact_tools": False,  # tiny models confabulate tool output; enable only if you need it
     },
     "low_ram": {
         "enabled": "auto",  # "auto" | true | false

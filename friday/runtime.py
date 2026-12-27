@@ -96,6 +96,7 @@ class Runtime:
         self.agent = FridayAgent(
             self.paths, self.db, self.cfg, self.router, self.queue, self.tools, self.kb, self.session_id
         )
+        self.agent.ensure_local = self.ensure_local_model
         self.telemetry = Telemetry(self.paths, self.cfg)  # applies low-RAM caps to self.cfg
         self.voice = VoiceManager(self.paths, self.cfg)
         self.camera: CameraInfo = detect_camera(self.paths, self.cfg)

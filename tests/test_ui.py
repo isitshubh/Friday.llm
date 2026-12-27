@@ -1083,6 +1083,18 @@ def test_logo_fits_narrow_and_wide():
             assert len(line) <= width - 2, (width, line)
 
 
+async def test_ui_no_tts_error_spam_after_replies_when_tts_missing(seeded, tool_free_path):
+    app = make_app(seeded, {"voice": {"muted": False}})
+    async with app.run_test(size=(120, 36)) as pilot:
+        await start(app, pilot)
+        await submit(app, pilot, "hello there")
+        await wait_for(lambda: "FRIDAY:" in flat_log(app), pilot, msg="mock reply")
+        assert "TTS unavailable" not in flat_log(app)
+        # Explicit Speak Last still gives the actionable hint.
+        await pilot.click("#btn-speak")
+        await wait_for(lambda: "TTS unavailable" in flat_log(app), pilot, msg="manual TTS hint")
+
+
 async def test_ui_home_compact_and_theme_persisted_across_launch(seeded, tool_free_path):
     app = make_app(seeded, {"ui": {"show_home": True}})
     async with app.run_test(size=(40, 24)) as pilot:

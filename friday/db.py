@@ -18,6 +18,29 @@ def _strip_fts(text: str) -> str:
     return re.sub(r"[^\w\s]", " ", text)
 
 
+HISTORY_STOPWORDS = frozenset(
+    """a an the and or but if then so of in on at to for from by with about as
+    is are was were be been being am do does did doing have has had having
+    i me my we our you your he she it its they them this that these those
+    what which who whom when where why how hi hello hey ok okay yes no not
+    please tell say just can could should would will shall may might must""".split()
+)
+
+
+def _search_tokens(query: str, limit: int = 8, min_len: int = 3) -> list[str]:
+    """Meaningful lowercase keywords for history recall (skips greetings/stopwords)."""
+    out: list[str] = []
+    for raw in re.findall(r"[a-zA-Z0-9_]{2,}", query or ""):
+        low = raw.lower()
+        if len(low) < min_len or low in HISTORY_STOPWORDS:
+            continue
+        if low not in out:
+            out.append(low)
+        if len(out) >= limit:
+            break
+    return out
+
+
 def _fts_query(query: str, limit_tokens: int = 12) -> str:
     tokens = [t for t in re.findall(r"[a-z0-9_]+", query.lower()) if len(t) >= 2]
     seen: list[str] = []
@@ -192,8 +215,8 @@ class Database:
         exclude_session: str | None = None,
         session_id: str | None = None,
     ) -> list[sqlite3.Row]:
-        """Search conversation history across sessions (case-insensitive keyword AND)."""
-        tokens = [t for t in re.findall(r"[a-zA-Z0-9_]{2,}", query or "")][:8]
+        """Search conversation history across sessions (meaningful keywords, best matches first)."""
+        tokens = _search_tokens(query, limit=8)
         if not tokens:
             return []
         score_parts: list[str] = []
@@ -224,12 +247,18 @@ class Database:
         query: str,
         limit: int = 5,
         kinds: tuple[str, ...] = ("episodic", "longterm", "fact"),
+        exclude_session: str | None = None,
     ) -> list[sqlite3.Row]:
-        """Find memories containing the query keywords."""
-        tokens = [t for t in re.findall(r"[a-zA-Z0-9_]{2,}", query or "")][:6]
+        """Find memories containing meaningful query keywords (optionally exclude a session)."""
+        tokens = _search_tokens(query, limit=6)
         if not tokens:
             return []
         placeholders = ",".join("?" for _ in kinds)
+        clauses = [f"kind IN ({placeholders})"]
+        query_params: list[Any] = list(kinds)
+        if exclude_session:
+            clauses.append("COALESCE(session_id, '') != ?")
+            query_params.append(exclude_session)
         score_parts: list[str] = []
         like_params: list[Any] = []
         for tok in tokens:
@@ -239,11 +268,13 @@ class Database:
         score_sql = " + ".join(score_parts)
         sql = (
             f"SELECT * FROM (SELECT *, ({score_sql}) AS _score FROM memories "
-            f"WHERE kind IN ({placeholders})) "
+            f"WHERE {' AND '.join(clauses)}) "
             "WHERE _score > 0 ORDER BY _score DESC, id DESC LIMIT ?"
         )
         with self._lock:
-            return list(self.conn.execute(sql, like_params + list(kinds) + [max(1, int(limit))]).fetchall())
+            return list(
+                self.conn.execute(sql, like_params + query_params + [max(1, int(limit))]).fetchall()
+            )
 
     def list_sessions(self, limit: int = 40) -> list[dict[str, Any]]:
         """Summarize saved chat sessions, newest first, for the History menu."""

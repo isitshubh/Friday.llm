@@ -68,7 +68,10 @@ Never commit model files, API keys, or the SQLite database.
   ```` ```tool ```` JSON blocks up to `caps.max_tool_steps`, appends
   `[Source: ...]` citations. `use_compact_prompt` switches tiny local GGUF
   models (`caps.compact_prompt: "auto"`) to a short prompt without heavy
-  retrieval.
+  retrieval and disables the tool protocol unless `caps.compact_tools` is
+  true (tiny models confabulate tool results). On a GGUF ConnectError the
+  agent calls its `ensure_local` hook (Runtime.ensure_local_model) once and
+  retries the request.
   Tool protocol: model emits `{"name": ..., "arguments": {...}}`; app runs it
   and sends back the user message `TOOL RESULT [name] ok=...:\n...`.
 - **Runtime** (`runtime.py`): wires all services; `Telemetry` refreshes device

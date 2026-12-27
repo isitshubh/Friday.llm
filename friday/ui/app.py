@@ -117,6 +117,7 @@ class FridayApp(App):
         self.startup_done = False
         self._live_text = ""
         self.last_assistant_text = ""
+        self._tts_warned = False
         self.deps_report = None
         self.brief: dict | None = None
         self.action_buttons: list[Button] = []
@@ -685,7 +686,9 @@ class FridayApp(App):
             self.live.display = False
             self._log_assistant(result.text)
             self.last_assistant_text = result.text
-            if not self.voice.muted:
+            # Auto-speak only when TTS actually works; otherwise the startup Deps report
+            # already explains it — avoid repeating an error after every single reply.
+            if not self.voice.muted and self.voice.info.tts_available:
                 self.run_worker(self._auto_speak(result.text), group="tts")
         except ProviderError as exc:
             self.live.display = False
@@ -703,7 +706,8 @@ class FridayApp(App):
 
     async def _auto_speak(self, text: str) -> None:
         ok, message = await self.voice.speak(text)
-        if not ok and "muted" not in message.lower():
+        if not ok and "muted" not in message.lower() and not self._tts_warned:
+            self._tts_warned = True
             self._log_error(message)
 
     # -------------------------------------------------------------- slash commands

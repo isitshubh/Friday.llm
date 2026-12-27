@@ -8,7 +8,7 @@ from datetime import datetime
 from typing import Any, Callable
 
 from .knowledge import KnowledgeBase
-from .llm import LLMRouter, last_user_text
+from .llm import LLMRouter, ProviderError, last_user_text
 from .paths import Paths
 from .personas import get_persona
 from .permissions import PermissionQueue
@@ -170,6 +170,7 @@ def build_system_prompt(
     persona_name: str,
     history_context: str = "",
     compact: bool = False,
+    compact_tools: bool = False,
 ) -> str:
     caps = cfg["caps"]
     now = datetime.now().strftime("%Y-%m-%d %H:%M")
@@ -177,12 +178,14 @@ def build_system_prompt(
         parts = [
             persona_prompt.splitlines()[0] if persona_prompt else "You are FRIDAY.",
             f"Time: {now}. Setup: {provider_info} · {persona_name}.",
-            "workspace/ is your sandbox; data.for.llm/ is the knowledge base; data/ is managed by FRIDAY.",
-            'To use a tool, output ONLY one ```tool block: {"name": "TOOL_NAME", "arguments": {...}} — never write code or explain the tool.',
-            'Example — User: "list workspace" → FRIDAY: ```tool\n{"name": "workspace_list", "arguments": {"path": ""}}\n```',
-            "Tools: " + tools_help.strip() if tools_help else "",
-            "Prefer knowledge_search for notes and history_search to recall earlier chats. Otherwise reply briefly in plain text.",
+            "Reply directly in 1-2 short natural sentences. Never mention tools, commands, or a knowledge base.",
         ]
+        if compact_tools and tools_help:
+            parts += [
+                'To use a tool, output ONLY one ```tool block: {"name": "TOOL_NAME", "arguments": {...}} — never write code or explain the tool.',
+                'Example — User: "list workspace" → FRIDAY: ```tool\n{"name": "workspace_list", "arguments": {"path": ""}}\n```',
+                "Tools: " + tools_help.strip(),
+            ]
         if memories:
             parts.append("Memories: " + " | ".join(m[:140] for m in memories[:2]))
         if history_context:
@@ -254,6 +257,8 @@ class FridayAgent:
         self.tools = tools
         self.kb = kb
         self.session_id = session_id
+        # Optional async callable wired by Runtime: auto-restarts llama-server on ConnectError.
+        self.ensure_local: Callable[[], Any] | None = None
 
     def _sid(self) -> str:
         return self.session_id or self.db.current_session_id()
@@ -312,13 +317,16 @@ class FridayAgent:
         if images and retrieval_query.startswith("[Camera frame"):
             retrieval_query = "camera frame image description"
         compact = use_compact_prompt(pid, model, caps)
+        allow_tools = (not compact) or bool(caps.get("compact_tools", False))
         if compact:
-            # Skip heavyweight retrieval and long tool specs on tiny models; tools still work.
+            # Skip heavyweight retrieval and long tool specs on tiny models.
             max_retrieval = 0
             knowledge_context, sources = "", []
             tools_help = (
                 "workspace_list, workspace_read, workspace_write, knowledge_search, "
                 "history_search, remember, python, run_shell, download, open_url"
+                if allow_tools
+                else ""
             )
         else:
             max_retrieval = max(500, min(2000, int(budget * 0.16)))
@@ -338,7 +346,9 @@ class FridayAgent:
                 text = re.sub(r"\[Source: data\.for\.llm/[^\]]+\]", "", row["content"])
                 text = re.sub(r"\s+", " ", text).strip()[:200]
                 history_lines.append(f"- [{str(row['created_at'])[:10]} · {row['session_id']}] {who}: {text}")
-            mem_rows = self.db.search_memories(retrieval_query, limit=3, kinds=("episodic",))
+            mem_rows = self.db.search_memories(
+                retrieval_query, limit=3, kinds=("episodic",), exclude_session=sid
+            )
             for row in reversed(mem_rows):
                 history_lines.append(f"- [memory] {re.sub(r'\\s+', ' ', row['content']).strip()[:200]}")
         except Exception:
@@ -356,6 +366,7 @@ class FridayAgent:
             persona.name,
             history_context=history_context,
             compact=compact,
+            compact_tools=allow_tools,
         )
         raw: list[dict] = [{"role": "system", "content": system}] + history
 
@@ -363,19 +374,38 @@ class FridayAgent:
         final_text = ""
         collected_sources: list[str] = list(sources)
         tool_events: list[dict] = []
-        max_steps = int(caps.get("max_tool_steps", 4))
+        max_steps = int(caps.get("max_tool_steps", 4)) if allow_tools else 0
         for step in range(max_steps + 1):
             if step > 0 and on_step is not None:
                 on_step()
             fitted = fit_messages(raw, budget)
             acc = ""
-            async for delta in self.router.stream(
-                pid, fitted, model=model, max_tokens=max_tokens
-            ):
-                acc += delta
-                if on_token is not None:
-                    on_token(delta, acc)
-            call = parse_tool_call(acc, set(self.tools.names())) if step < max_steps else None
+            retried_local = False
+            while True:
+                acc = ""
+                try:
+                    async for delta in self.router.stream(
+                        pid, fitted, model=model, max_tokens=max_tokens
+                    ):
+                        acc += delta
+                        if on_token is not None:
+                            on_token(delta, acc)
+                    break
+                except ProviderError as exc:
+                    # Local llama-server was stopped mid-session: restart it once and retry.
+                    if (
+                        not retried_local
+                        and pid == "gguf"
+                        and self.ensure_local is not None
+                        and "not reachable" in str(exc)
+                    ):
+                        retried_local = True
+                        if on_step is not None:
+                            on_step()
+                        if await self.ensure_local():
+                            continue
+                    raise
+            call = parse_tool_call(acc, set(self.tools.names())) if (allow_tools and step < max_steps) else None
             if call is None:
                 final_text = strip_tool_blocks(acc).strip()
                 if not final_text:
